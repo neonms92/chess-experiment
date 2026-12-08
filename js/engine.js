@@ -31,6 +31,7 @@ export function nextRandom(game) {
 export function buildGrid(pieces) {
   const grid = Array.from({ length: N }, () => Array(N).fill(null));
   for (const p of pieces) grid[p.x][p.y] = p;
+  grid.ep = pieces.filter((p) => p.ep); // pawns that just double-stepped and can be taken en passant
   return grid;
 }
 
@@ -44,6 +45,17 @@ export function friendly(a, b) {
 export function pawnDir(p) {
   return isArmy(p.side) ? { dx: CONFIG.armies[p.side].dir, dy: 0 } : { dx: 0, dy: 1 };
 }
+
+// A pawn that moves two squares can be taken en passant on the square it skipped, until its
+// own side moves again (so every hostile pawn gets exactly one chance).
+function markDoubleStep(p, fromX, fromY, round) {
+  delete p.ep;
+  if (p.type === 'P' && Math.abs(p.x - fromX) + Math.abs(p.y - fromY) === 2) p.ep = { x: (p.x + fromX) / 2, y: (p.y + fromY) / 2, round };
+}
+// A colored pawn's en passant window from an earlier round has passed by the time the armies
+// move (its player will have moved or passed). Used when looking ahead to the enemy turn.
+function liveEpOnly(pieces, round) { for (const q of pieces) if (q.ep && isColored(q.side) && q.ep.round < round) delete q.ep; }
+const clearEp = (pieces, side) => { for (const q of pieces) if (q.side === side) delete q.ep; };
 
 const ORTHO = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -96,6 +108,11 @@ export function movesFor(p, grid) {
     for (const s of attackedSquares(p, grid)) {
       const t = grid[s.x][s.y];
       if (t && !friendly(p, t)) out.push({ x: s.x, y: s.y, capture: t });
+      else if (!t && grid.ep) {
+        // En passant: take a pawn that just double-stepped past this square.
+        const q = grid.ep.find((e) => e.ep.x === s.x && e.ep.y === s.y && !friendly(p, e));
+        if (q) out.push({ x: s.x, y: s.y, capture: q, ep: true });
+      }
     }
     return out;
   }
@@ -199,6 +216,7 @@ export function playerMove(game, x, y) {
   const mv = legalPlayerMoves(game).find((m) => m.x === x && m.y === y);
   if (!mv) return false;
   game.events = [];
+  clearEp(game.pieces, currentPlayer(game));
   if (mv.drop) {
     const side = currentPlayer(game);
     const pend = game.pendingRespawn.find((r) => r.side === side);
@@ -245,8 +263,10 @@ export function playerMove(game, x, y) {
   } else {
     log(game, `${cap(p.side)} ${pieceName(p.type)} to ${sqName(x, y)}`);
   }
+  const fromX = p.x, fromY = p.y;
   p.x = x; p.y = y;
   p.moved = true;
+  markDoubleStep(p, fromX, fromY, game.round);
   // A respawned colored pawn returns to its original piece on the top rank.
   if ((p.baseType || p.type) === 'P' && isColored(p.side) && p.y === N - 1) {
     const orig = playerConfig(p.side).type;
@@ -304,6 +324,7 @@ export function passTurn(game, force = false) {
   if (game.over || game.awaitingEnemy) return;
   game.events = [];
   log(game, `${cap(currentPlayer(game))} passes`);
+  clearEp(game.pieces, currentPlayer(game));
   const p = playerPiece(game, currentPlayer(game));
   if (p && p.queenTurns) tickPower(game, p);
   advanceTurn(game);
@@ -480,8 +501,10 @@ function resolveArmy(game, plans) {
     const ev = { t: 'move', id: m.piece.id, side: m.piece.side, from: { x: m.piece.x, y: m.piece.y }, to: { x: m.x, y: m.y } };
     if (captured) ev.captured = snap(captured);
     game.events.push(ev);
+    const fromX = m.piece.x, fromY = m.piece.y;
     m.piece.x = m.x; m.piece.y = m.y;
     m.piece.moved = true;
+    markDoubleStep(m.piece, fromX, fromY, game.round);
   };
 
   const caps = plans.filter((m) => m.capture).sort((a, b) =>
@@ -490,7 +513,8 @@ function resolveArmy(game, plans) {
   for (const m of caps) {
     if (game.over) return;
     if (!alive(m.piece)) continue;
-    if (!alive(m.capture) || m.capture.x !== m.x || m.capture.y !== m.y || !pathClear(m.piece, m.x, m.y)) {
+    const gone = m.ep ? !m.capture.ep || occupant(m.x, m.y) : m.capture.x !== m.x || m.capture.y !== m.y;
+    if (!alive(m.capture) || gone || !pathClear(m.piece, m.x, m.y)) {
       if (m.alts.length) fallback.push({ piece: m.piece, ...m.alts[0], capture: null, alts: m.alts.slice(1) });
       continue;
     }
@@ -561,6 +585,16 @@ export function coloredThreats(game) {
       th.attackers.push(e);
       if (CONFIG.ignoresProtection.includes(e.type) || !isProtected(t, grid, game.pieces)) th.danger = true;
     }
+    // En passant on a colored pawn that just double-stepped this round.
+    if (e.type !== 'P') continue;
+    for (const s of attackedSquares(e, grid)) {
+      const t = game.pieces.find((q) => q.ep && isColored(q.side) && q.ep.round === game.round && q.ep.x === s.x && q.ep.y === s.y);
+      if (!t || grid[s.x][s.y]) continue;
+      if (!out.has(t.id)) out.set(t.id, { piece: t, attackers: [], danger: false });
+      const th = out.get(t.id);
+      th.attackers.push(e);
+      th.danger = true;
+    }
   }
   return out;
 }
@@ -588,6 +622,7 @@ export function defenseLinks(game) {
 export function enemyPhase(game, { preview = false } = {}) {
   for (const army of ARMIES) {
     if (game.over) return;
+    clearEp(game.pieces, army);
     const { plans, wishes } = planArmyMoves(game, army);
     if (!preview) {
       for (const { attacker, target, defenders } of wishes) {
@@ -607,15 +642,17 @@ export function previewEnemyMoves(game) {
   const g = cloneGame(game);
   g.events = [];
   g.awaitingEnemy = false;
+  liveEpOnly(g.pieces, game.round);
+  const now = g.pieces.map((p) => ({ ...p }));
   enemyPhase(g, { preview: true });
   const moves = g.events.filter((e) => e.t === 'move');
-  const grid = buildGrid(game.pieces);
+  const grid = buildGrid(now);
   const threats = new Map();
-  for (const p of game.pieces) {
+  for (const p of now) {
     if (!isArmy(p.side)) continue;
     const ignores = CONFIG.ignoresProtection.includes(p.type);
     const best = movesFor(p, grid)
-      .filter((m) => m.capture && isColored(m.capture.side) && (ignores || !isProtected(m.capture, grid, game.pieces)))
+      .filter((m) => m.capture && isColored(m.capture.side) && (ignores || !isProtected(m.capture, grid, now)))
       .sort((a, b) => valueOf(b.capture) - valueOf(a.capture))[0];
     if (best) threats.set(p.id, { t: 'move', id: p.id, side: p.side, from: { x: p.x, y: p.y }, to: { x: best.x, y: best.y }, captured: snap(best.capture), threat: true });
   }

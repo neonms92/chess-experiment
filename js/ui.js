@@ -517,7 +517,6 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
 
   const stats = Object.values(game.stats);
   $('round').textContent = game.round;
-  $('survived').textContent = game.round - 1;
   $('captures').textContent = stats.reduce((a, s) => a + s.captures, 0);
   $('points').textContent = stats.reduce((a, s) => a + s.points, 0);
   $('playerstats').innerHTML = CONFIG.players.map((pl) => {
@@ -555,7 +554,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     over.innerHTML = `<strong>Game over</strong><span>${game.overReason}</span>` +
       `<span>You survived ${game.round - 1} round${game.round === 2 ? '' : 's'} and captured ${team} pieces.</span>` +
       `<small>Seed ${game.seed}</small><button id="gameover-new">New game</button>`;
-    $('gameover-new').onclick = () => { if (!busy) start(); };
+    $('gameover-new').onclick = () => { if (!busy) restart(); };
   }
 
   $('log').innerHTML = game.log.slice(-80).reverse().map((l) => `<li>${l}</li>`).join('');
