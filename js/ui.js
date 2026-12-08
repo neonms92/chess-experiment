@@ -1,4 +1,4 @@
-import { CONFIG } from './config.js';
+import { CONFIG, PLAYER_ORDER } from './config.js';
 import {
   newGame, legalPlayerMoves, playerMove, passTurn, runEnemyTurn, previewEnemyMoves,
   currentPlayer, playerPiece, canPass, defenseLinks, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
@@ -308,13 +308,22 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     syncDust();
   }
 
+  // Threat/defense effects only show for players who have already moved this round,
+  // or for the current player when they're boxed in and can only pass.
+  const showFx = (p) => {
+    const idx = PLAYER_ORDER.indexOf(p.side);
+    if (idx < game.turnIdx) return true;
+    return idx === game.turnIdx && !moves.length && canPass(game);
+  };
+
   // Panic lines for colored pieces that can be taken; a sweat drop for guarded ones under threat.
   fxEl.innerHTML = '';
   const links = idle ? defenseLinks(game) : [];
   if (idle) {
     // Threatened pieces with a guard sweat; unguarded ones panic.
-    const guarded = new Set([...threats.values()].filter((th) => isProtected(th.piece, grid, game.pieces)).map((th) => th.piece));
+    const guarded = new Set([...threats.values()].filter((th) => showFx(th.piece) && isProtected(th.piece, grid, game.pieces)).map((th) => th.piece));
     for (const th of threats.values()) {
+      if (!showFx(th.piece)) continue;
       if (guarded.has(th.piece)) continue;
       const cx = th.piece.x + 0.5, cy = 7 - th.piece.y + 0.5;
       const g = document.createElementNS(SVGNS, 'g');
@@ -343,7 +352,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   arrowsEl.innerHTML = '';
   // Defense lines: from each defender to the threatened teammate it protects, in the defender's color.
   if (idle && $('defense').checked) {
-    for (const { defender: d, target: t } of links) {
+    for (const { defender: d, target: t } of links.filter((l) => showFx(l.target))) {
       const x1 = d.x + 0.5, y1 = 7 - d.y + 0.5, x2 = t.x + 0.5, y2 = 7 - t.y + 0.5;
       const len = Math.hypot(x2 - x1, y2 - y1), k = 0.28 / len;
       const line = document.createElementNS(SVGNS, 'line');
