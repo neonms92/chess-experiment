@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  newGame, playerMove, passTurn, runEnemyTurn, planEnemyMoves, enemyPhase, legalPlayerMoves, currentPlayer,
+  newGame, playerMove, passTurn, runEnemyTurn, planArmyMoves, enemyPhase, legalPlayerMoves, currentPlayer,
+  previewEnemyMoves, defenseLinks, coloredThreats,
 } from '../js/engine.js';
+
+const planFor = (g, army) => planArmyMoves(g, army).plans;
 
 function emptyGame(pieces) {
   const g = newGame(1);
@@ -19,11 +22,11 @@ test('starting position and turn order', () => {
   assert.equal(g.pieces.filter((p) => p.side === 'black' && p.x === 7).length, 2);
   const order = [];
   for (let i = 0; i < 4; i++) { order.push(currentPlayer(g)); passTurn(g, true); }
-  assert.deepEqual(order, ['green', 'yellow', 'blue', 'red']);
+  assert.deepEqual(order, ['red', 'blue', 'yellow', 'green']);
   assert.equal(g.awaitingEnemy, true);
   runEnemyTurn(g);
   assert.equal(g.round, 2);
-  assert.equal(currentPlayer(g), 'green');
+  assert.equal(currentPlayer(g), 'red');
 });
 
 test('white pawn moves right, black pawn moves left', () => {
@@ -44,21 +47,110 @@ test('enemies capture each other greedily, highest value first', () => {
     { side: 'black', type: 'P', x: 4, y: 5 },
     { side: 'black', type: 'R', x: 5, y: 4 },
   ]);
-  const plan = planEnemyMoves(g).find((m) => m.piece.side === 'white');
+  const plan = planFor(g, 'white')[0];
   assert.equal(plan.capture.type, 'R');
 });
 
-test('enemies skip protected colored pieces but take unprotected ones', () => {
-  // White pawn on c3 attacks d4 (green knight) and d2 (yellow bishop).
+test('non-pawn enemies skip protected colored pieces but take unprotected ones', () => {
+  // White knight on b3 attacks d4 (green knight) and d2 (yellow bishop).
   const pieces = [
     { side: 'red', type: 'K', x: 7, y: 7 },
-    { side: 'white', type: 'P', x: 2, y: 2 },
+    { side: 'white', type: 'N', x: 1, y: 2 },
     { side: 'green', type: 'N', x: 3, y: 3 },
     { side: 'yellow', type: 'B', x: 3, y: 1 },
     { side: 'blue', type: 'R', x: 0, y: 3 }, // rook on a4 defends d4, not d2
   ];
-  const plan = planEnemyMoves(emptyGame(pieces)).find((m) => m.piece.side === 'white');
-  assert.equal(plan.capture.type, 'B');
+  const g = emptyGame(pieces);
+  assert.equal(planFor(g, 'white')[0].capture.type, 'B');
+});
+
+test('a defense point each time an enemy wishes it could take a defended piece', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 0, y: 6 },
+    { side: 'black', type: 'R', x: 7, y: 1 }, // h2 eyes green on c2
+    { side: 'green', type: 'N', x: 2, y: 1 },
+    { side: 'blue', type: 'R', x: 2, y: 7 },  // c8 defends c2 down the file
+    { side: 'white', type: 'P', x: 4, y: 0 }, // e1: worth less than the knight, so the rook still wishes
+  ]);
+  assert.deepEqual(defenseLinks(g).map((l) => [l.defender.side, l.target.side]), [['blue', 'green']]);
+  enemyPhase(g);
+  assert.ok(g.pieces.some((p) => p.side === 'green'));
+  assert.equal(g.stats.blue.defends, 1);
+});
+
+test('no defense point when the enemy prefers another capture anyway', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 0, y: 6 },
+    { side: 'black', type: 'R', x: 7, y: 1 },
+    { side: 'green', type: 'N', x: 2, y: 1 },
+    { side: 'blue', type: 'R', x: 2, y: 7 },
+    { side: 'white', type: 'Q', x: 7, y: 0 }, // h1: the rook would rather take the queen
+  ]);
+  enemyPhase(g);
+  assert.equal(g.stats.blue.defends, 0);
+});
+
+test('pawns take protected pieces', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'white', type: 'P', x: 2, y: 2 },
+    { side: 'green', type: 'N', x: 3, y: 3 },
+    { side: 'blue', type: 'R', x: 0, y: 3 },
+  ]);
+  assert.equal(planFor(g, 'white')[0].capture.side, 'green');
+});
+
+test('white moves before black, and black plans against the new board', () => {
+  // White pawn b2 takes black knight c3 before the knight can move.
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'white', type: 'P', x: 1, y: 1 },
+    { side: 'black', type: 'N', x: 2, y: 2 },
+  ]);
+  enemyPhase(g);
+  assert.deepEqual(g.pieces.filter((p) => p.side !== 'red').map((p) => [p.side, p.x, p.y]), [['white', 2, 2]]);
+});
+
+test('captured players respawn as a pawn and promote back on rank 8', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'green', type: 'N', x: 3, y: 3 },
+    { side: 'white', type: 'P', x: 2, y: 2 },
+  ]);
+  g.turnIdx = 0; g.awaitingEnemy = true; runEnemyTurn(g);
+  const pawn = g.pieces.find((p) => p.side === 'green');
+  assert.deepEqual([pawn.type, pawn.x, pawn.y], ['P', 3, 0]);
+  assert.equal(g.stats.green.lost, 1);
+  pawn.y = 6; g.turnIdx = 3;
+  assert.ok(playerMove(g, 3, 7));
+  assert.equal(pawn.type, 'N');
+});
+
+test('a player capturing an army king takes the whole army', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 4, y: 4 },
+    { side: 'black', type: 'K', x: 5, y: 5 },
+    { side: 'black', type: 'Q', x: 7, y: 0 },
+    { side: 'black', type: 'P', x: 7, y: 7 },
+    { side: 'white', type: 'P', x: 0, y: 0 },
+  ]);
+  g.turnIdx = 0;
+  assert.ok(playerMove(g, 5, 5));
+  assert.equal(g.pieces.filter((p) => p.side === 'black').length, 0);
+  assert.equal(g.stats.red.captures, 3);
+  assert.ok(g.pieces.some((p) => p.side === 'white'));
+});
+
+test('intent preview never sends two pieces to one square', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'white', type: 'N', x: 1, y: 2 },
+    { side: 'white', type: 'N', x: 1, y: 4 },
+    { side: 'green', type: 'N', x: 4, y: 3 },
+  ]);
+  const moves = previewEnemyMoves(g);
+  const dests = moves.map((m) => m.to.x + ',' + m.to.y);
+  assert.equal(new Set(dests).size, dests.length);
 });
 
 test('capturing the red king ends the game', () => {
@@ -101,10 +193,11 @@ test('player can capture enemies, not teammates', () => {
     { side: 'red', type: 'K', x: 7, y: 7 },
     { side: 'white', type: 'P', x: 2, y: 2 },
   ]);
+  g.turnIdx = 3; // green
   const moves = legalPlayerMoves(g);
   assert.ok(!moves.some((m) => m.x === 4 && m.y === 2));
   assert.ok(playerMove(g, 2, 2));
-  assert.equal(g.captures.points, 1);
+  assert.equal(g.stats.green.points, 1);
 });
 
 test('same seed gives the same game', () => {
@@ -114,4 +207,17 @@ test('same seed gives the same game', () => {
     return JSON.stringify(g.pieces);
   };
   assert.equal(run(), run());
+});
+
+test('threat markers: danger vs. guarded, and check on the red king', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 3, y: 3 },
+    { side: 'white', type: 'N', x: 1, y: 2 }, // attacks d4 (king) and d2
+    { side: 'green', type: 'N', x: 3, y: 1 },
+    { side: 'blue', type: 'R', x: 3, y: 7 },  // guards the king down the d-file
+  ]);
+  const th = coloredThreats(g);
+  const king = th.get(1), knight = th.get(3);
+  assert.equal(king.danger, false);
+  assert.equal(knight.danger, true); // d2 knight: attacked, nobody guards it
 });

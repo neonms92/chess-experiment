@@ -14,7 +14,9 @@
   <main>
     <section class="board-wrap">
       <div id="board" class="board" aria-label="Chess board"></div>
-      <svg id="overlay" class="overlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true">
+      <svg id="dust" class="layer" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div id="pieces" class="layer pieces"></div>
+      <svg id="overlay" class="layer overlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <marker id="head-white" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="#f4f1e8" stroke="#333" stroke-width="0.4"/></marker>
           <marker id="head-black" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="#222"/></marker>
@@ -25,18 +27,24 @@
     </section>
     <aside class="panel">
       <div id="turn" class="turn"></div>
+      <div id="check" class="check hidden">Check! The red king is under attack.</div>
       <div class="stats">
         <div><span class="label">Round</span><span id="round">1</span></div>
         <div><span class="label">Survived</span><span id="survived">0</span></div>
-        <div><span class="label">Captures</span><span id="captures">0</span></div>
-        <div><span class="label">Points</span><span id="points">0</span></div>
+        <div><span class="label">Team captures</span><span id="captures">0</span></div>
+        <div><span class="label">Team points</span><span id="points">0</span></div>
       </div>
+      <table class="players">
+        <thead><tr><th>Player</th><th title="Enemy pieces captured">Captures</th><th title="Value of pieces captured">Points</th><th title="Times this piece's protection stopped an enemy from taking a teammate">Defends</th><th title="Times captured">Lost</th></tr></thead>
+        <tbody id="playerstats"></tbody>
+      </table>
       <div class="buttons">
         <button id="pass">Pass turn</button>
         <button id="undo">Undo</button>
         <button id="newgame">New game</button>
       </div>
       <label class="toggle"><input type="checkbox" id="intent" checked> Show what enemies will do next</label>
+      <label class="toggle"><input type="checkbox" id="defense" checked> Show defense lines (teammates guarding a threatened piece)</label>
       <label class="toggle"><input type="checkbox" id="threats"> Shade squares enemies attack</label>
       <div class="seed">
         <label for="seed">Seed</label>
@@ -47,10 +55,14 @@
       <details>
         <summary>How to play</summary>
         <ul>
-          <li>Turn order: Green knight, Yellow bishop, Blue rook, Red king. Click your piece's destination to move.</li>
-          <li>After Red, every white and black piece moves at once, then new pieces enter from the edges.</li>
-          <li>Enemies always take the most valuable piece they can. They'll take each other freely, but only take a colored piece that no other colored piece defends.</li>
-          <li>If the red king is captured, the game ends. Other captured players sit out.</li>
+          <li>Turn order: Red king, Blue rook, Yellow bishop, Green knight. Click your piece's destination to move.</li>
+          <li>After Green, all white pieces move at once, then all black pieces, then new pieces enter from the edges.</li>
+          <li>Enemies always take the most valuable piece they can. They'll take each other freely. Pawns take any colored piece; other enemies only take a colored piece that no other colored piece defends.</li>
+          <li>If the red king is captured, the game ends. Another captured player comes back as a pawn on the bottom rank, and becomes their old piece again on reaching the top.</li>
+          <li>Enemy pawns that cross the board become queens. Later on, the armies bring kings: take one and its whole army falls to you.</li>
+          <li>Colored lines show who is guarding a threatened teammate. Every time an enemy moves wishing it could have taken a guarded piece, each guard earns a defense point.</li>
+          <li>A yellow ring means an enemy attacks that colored piece but a teammate guards it. A red ring means it can be taken. A pulsing red king is in check.</li>
+          <li>Undo goes back through every move made this round, until the enemies move.</li>
           <li>No check or checkmate rules. The colored pieces can't take each other.</li>
         </ul>
       </details>

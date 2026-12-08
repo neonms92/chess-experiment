@@ -18,14 +18,20 @@ Add `?seed=123` to the URL to replay a specific game.
 
 ## Rules (current prototype)
 
-- Turn order: green, yellow, blue, red. Each player moves their one piece with normal chess moves.
-  No check rules, and colored pieces can't capture each other.
-- After red, every white and black piece moves at the same time, then new pieces spawn.
-- Enemies take the most valuable piece they can reach. They take the other army freely, but only
-  take a colored piece if no other colored piece defends it.
+- Turn order: red king, blue rook, yellow bishop, green knight. Each player moves their one piece
+  with normal chess moves. No check rules, and colored pieces can't capture each other.
+- After green, all white pieces move at once, then all black pieces (planning against the board
+  white left behind), then new pieces spawn.
+- Enemies take the most valuable piece they can reach. They take the other army freely. Enemy pawns
+  take any colored piece; other enemies only take a colored piece no other colored piece defends.
 - Otherwise pawns push forward and other pieces close in on the nearest colored piece.
-- The game ends when the red king is captured. Other captured players sit out.
-- Score: rounds survived, plus enemy captures and their total value.
+  Enemy pawns that cross the board become queens.
+- The game ends when the red king is captured. Another captured player returns as a pawn of their
+  color on rank 1 and becomes their original piece again on reaching rank 8.
+- From round 15 the armies can bring a king. A player who takes an army's king takes that whole army.
+- Stats per player: captures, points, defends (each time an enemy moves wishing it could have taken
+  a piece this player was guarding), and times lost.
+- Undo goes back through every move of the current round, until the enemies move.
 
 ## Tuning
 

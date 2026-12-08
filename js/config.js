@@ -6,35 +6,39 @@ export const CONFIG = {
 
   // The four co-op players, in turn order.
   players: [
-    { id: 'green',  name: 'Green',  type: 'N', start: 'd5' },
-    { id: 'yellow', name: 'Yellow', type: 'B', start: 'e5' },
-    { id: 'blue',   name: 'Blue',   type: 'R', start: 'd4' },
     { id: 'red',    name: 'Red',    type: 'K', start: 'e4' },
+    { id: 'blue',   name: 'Blue',   type: 'R', start: 'd4' },
+    { id: 'yellow', name: 'Yellow', type: 'B', start: 'e5' },
+    { id: 'green',  name: 'Green',  type: 'N', start: 'd5' },
   ],
 
   // Game ends when any of these player pieces is captured.
-  // (Other captured players are knocked out and their turns are skipped.)
   losingPieces: ['red'],
 
-  // Piece values. Enemies capture greedily by these numbers.
+  // Other captured players come back as a pawn of their color on rank 1, as close
+  // as possible to the file they were captured on, at the end of the enemy turn.
+  // The pawn moves up the board and promotes back to the player's piece on rank 8.
+  respawnAsPawn: true,
+
+  // Piece values. Enemies capture greedily by these numbers; player "points" use them too.
   values: { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 100 },
 
   // When an enemy could take either a colored piece or an opposite-army piece
   // of the same value, prefer the colored piece.
   preferColoredOnTie: true,
 
-  // Spec rule: enemies never take a colored piece another colored piece defends.
-  //   'never'     = exactly that.
-  //   'favorable' = also take a defended piece when the attacker is worth less than it
-  //                 (a trade that favors the enemy).
-  enemyTakesProtected: 'never',
+  // Enemies won't take a colored piece another colored piece defends,
+  // except these piece types, which take defended pieces anyway.
+  ignoresProtection: ['P'],
 
   // Can players skip their move? Off by default, like chess. A player with no
-  // legal move always passes. (With passing allowed and 'never' above, a tight
-  // cluster that never moves can't be captured at all.)
+  // legal move always passes.
   allowPass: false,
 
-  // Armies. White enters on the left edge and pushes right; black the mirror.
+  // Within the enemy turn, armies move in this order. Each army's pieces move
+  // simultaneously; the next army then plans against the updated board.
+  armyOrder: ['white', 'black'],
+  // White enters on the left edge and pushes right; black the mirror.
   armies: {
     white: { spawnFile: 0, dir: +1 },
     black: { spawnFile: 7, dir: -1 },
@@ -42,6 +46,10 @@ export const CONFIG = {
 
   // What happens when an enemy pawn reaches the far edge: 'queen' | 'remove' | 'stay'.
   pawnPromotion: 'queen',
+
+  // A player who captures an army's king also captures every other piece of that army.
+  // (An army king taken by the other army is just a normal capture.)
+  kingCaptureWipesArmy: true,
 
   spawn: {
     // Pieces placed per army before round 1.
@@ -60,11 +68,18 @@ export const CONFIG = {
       B: (r) => (r >= 6 ? (r - 5) * 0.6 : 0),
       R: (r) => (r >= 10 ? (r - 9) * 0.4 : 0),
       Q: (r) => (r >= 18 ? (r - 17) * 0.25 : 0),
+      K: (r) => (r >= 15 ? 0.5 : 0),
     },
+    // At most this many kings per army on the board at once.
+    maxKingsPerArmy: 1,
   },
 
-  // Delay (ms) between player phase and enemy phase animation steps.
-  enemyStepDelay: 350,
+  animation: {
+    moveMs: 500,          // each piece glides for this long, one after another
+    enemyTurnMaxMs: 6000, // if an enemy turn has many moves, speed each one up to fit this total
+    dustParticles: 14,    // particles left behind by each captured piece
+    maxDustMarks: 250,    // oldest dust is cleared past this many captures
+  },
 };
 
 export const PLAYER_ORDER = CONFIG.players.map((p) => p.id);
