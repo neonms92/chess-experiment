@@ -111,18 +111,26 @@ test('white moves before black, and black plans against the new board', () => {
   assert.deepEqual(g.pieces.filter((p) => p.side !== 'red').map((p) => [p.side, p.x, p.y]), [['white', 2, 2]]);
 });
 
-test('captured players respawn as a pawn and promote back on rank 8', () => {
+test('captured players drop a pawn back in on their next turn and promote on rank 8', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 7, y: 7 },
     { side: 'green', type: 'N', x: 3, y: 3 },
     { side: 'white', type: 'P', x: 2, y: 2 },
+    { side: 'white', type: 'P', x: 0, y: 0 }, // a1 is taken, so green can't drop there
   ]);
-  g.turnIdx = 0; g.awaitingEnemy = true; runEnemyTurn(g);
-  const pawn = g.pieces.find((p) => p.side === 'green');
-  assert.deepEqual([pawn.type, pawn.x, pawn.y], ['P', 3, 0]);
+  g.awaitingEnemy = true; runEnemyTurn(g);
   assert.equal(g.stats.green.lost, 1);
-  pawn.y = 6; g.turnIdx = 3;
-  assert.ok(playerMove(g, 3, 7));
+  assert.ok(!g.pieces.some((p) => p.side === 'green'));
+  passTurn(g, true); // red
+  assert.equal(currentPlayer(g), 'green');
+  const drops = legalPlayerMoves(g);
+  assert.ok(drops.every((m) => m.drop && m.y === 0));
+  assert.ok(!drops.some((m) => m.x === 0) || !g.pieces.some((p) => p.x === 0 && p.y === 0));
+  assert.ok(playerMove(g, 5, 0));
+  const pawn = g.pieces.find((p) => p.side === 'green');
+  assert.deepEqual([pawn.type, pawn.x, pawn.y], ['P', 5, 0]);
+  pawn.y = 6; g.awaitingEnemy = false; g.turnIdx = 3;
+  assert.ok(playerMove(g, 5, 7));
   assert.equal(pawn.type, 'N');
 });
 

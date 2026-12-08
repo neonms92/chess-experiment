@@ -138,8 +138,12 @@ function addPiece(game, side, type, x, y) {
 export const playerPiece = (game, id) => game.pieces.find((p) => p.side === id);
 export const currentPlayer = (game) => PLAYER_ORDER[game.turnIdx];
 
+// A player waiting to drop their respawn pawn back in.
+export const isDropping = (game, id) => game.pendingRespawn.some((r) => r.side === id);
+const hasTurn = (game, id) => !!playerPiece(game, id) || isDropping(game, id);
+
 function firstAliveFrom(game, idx) {
-  for (let i = idx; i < PLAYER_ORDER.length; i++) if (playerPiece(game, PLAYER_ORDER[i])) return i;
+  for (let i = idx; i < PLAYER_ORDER.length; i++) if (hasTurn(game, PLAYER_ORDER[i])) return i;
   return -1; // wrapped: enemy phase
 }
 
@@ -156,7 +160,7 @@ function removePiece(game, p) {
     game.over = true;
     game.overReason = `${cap(p.side)}'s ${pieceName(p.type)} was captured.`;
   } else if (CONFIG.respawnAsPawn) {
-    game.pendingRespawn.push({ side: p.side, x: p.x });
+    game.pendingRespawn.push({ side: p.side });
   } else if (!game.pieces.some((q) => isColored(q.side))) {
     game.over = true;
     game.overReason = 'Every colored piece was captured.';
@@ -166,7 +170,14 @@ function removePiece(game, p) {
 // ---------- player turn ----------
 export function legalPlayerMoves(game) {
   if (game.over || game.awaitingEnemy) return [];
-  const p = playerPiece(game, currentPlayer(game));
+  const id = currentPlayer(game);
+  // A captured player's turn: drop their pawn onto any empty square of the bottom row.
+  if (isDropping(game, id)) {
+    const out = [];
+    for (let x = 0; x < N; x++) if (!game.pieces.some((q) => q.x === x && q.y === 0)) out.push({ x, y: 0, capture: null, drop: true });
+    return out;
+  }
+  const p = playerPiece(game, id);
   if (!p) return [];
   return movesFor(p, buildGrid(game.pieces));
 }
@@ -174,10 +185,20 @@ export function legalPlayerMoves(game) {
 // Returns true if the move was made. After the last living player moves,
 // game.awaitingEnemy is set and the caller runs runEnemyTurn.
 export function playerMove(game, x, y) {
-  const p = playerPiece(game, currentPlayer(game));
   const mv = legalPlayerMoves(game).find((m) => m.x === x && m.y === y);
-  if (!p || !mv) return false;
+  if (!mv) return false;
   game.events = [];
+  if (mv.drop) {
+    const side = currentPlayer(game);
+    game.pendingRespawn = game.pendingRespawn.filter((r) => r.side !== side);
+    const np = addPiece(game, side, 'P', x, 0);
+    game.events.push({ t: 'drop', piece: snap(np) });
+    log(game, `${cap(side)} drops back in as a pawn on ${sqName(x, 0)}`);
+    advanceTurn(game);
+    return true;
+  }
+  const p = playerPiece(game, currentPlayer(game));
+  if (!p) return false;
   const ev = { t: 'move', id: p.id, side: p.side, from: { x: p.x, y: p.y }, to: { x, y } };
   game.events.push(ev);
   const st = game.stats[p.side];
@@ -463,25 +484,7 @@ function spawnOne(game, army, type) {
   return p;
 }
 
-function respawnPlayers(game) {
-  const still = [];
-  for (const r of game.pendingRespawn) {
-    let spot = null;
-    for (let d = 0; d < N && spot === null; d++) {
-      for (const x of [r.x - d, r.x + d]) {
-        if (spot === null && x >= 0 && x < N && !game.pieces.some((p) => p.x === x && p.y === 0)) spot = x;
-      }
-    }
-    if (spot === null) { still.push(r); continue; }
-    const p = addPiece(game, r.side, 'P', spot, 0);
-    game.events.push({ t: 'spawn', piece: snap(p) });
-    log(game, `${cap(r.side)} returns as a pawn on ${sqName(spot, 0)}`);
-  }
-  game.pendingRespawn = still;
-}
-
 export function spawnPhase(game) {
-  respawnPlayers(game);
   const rate = spawnRate(game.round);
   for (const army of ARMIES) {
     const count = Math.floor(rate) + (nextRandom(game) < rate % 1 ? 1 : 0);
