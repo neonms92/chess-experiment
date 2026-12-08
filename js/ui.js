@@ -344,8 +344,9 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   fxEl.innerHTML = '';
   const links = idle ? defenseLinks(game) : [];
   if (idle) {
-    // Threatened pieces with a guard sweat; unguarded ones panic.
-    const guarded = new Set([...threats.values()].filter((th) => showFx(th.piece) && isProtected(th.piece, grid, game.pieces)).map((th) => th.piece));
+    // Threatened pieces that a guard keeps safe sweat; ones that can really be taken panic.
+    // danger = some attacker would really take it (a pawn ignores guards, or nobody guards it).
+    const guarded = new Set([...threats.values()].filter((th) => showFx(th.piece) && !th.danger).map((th) => th.piece));
     for (const th of threats.values()) {
       if (!showFx(th.piece)) continue;
       if (guarded.has(th.piece)) continue;
