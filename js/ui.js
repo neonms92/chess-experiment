@@ -517,7 +517,6 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
 
   const stats = Object.values(game.stats);
   $('round').textContent = game.round;
-  $('survived').textContent = game.round - 1;
   $('captures').textContent = stats.reduce((a, s) => a + s.captures, 0);
   $('points').textContent = stats.reduce((a, s) => a + s.points, 0);
   $('playerstats').innerHTML = CONFIG.players.map((pl) => {
