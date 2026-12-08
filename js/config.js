@@ -44,6 +44,11 @@ export const CONFIG = {
     black: { spawnFile: 7, dir: -1 },
   },
 
+  // A colored piece that captures a queen becomes a queen for its next `turns` turns
+  // (a pass counts as a turn), then reverts. Another queen capture resets the count.
+  // When the `sharer` captures a queen, every other player becomes a queen instead.
+  queenPowerUp: { turns: 2, sharer: 'red' },
+
   // Pawns (enemy and colored) may move two squares forward on their first move.
   pawnDoubleStep: true,
 

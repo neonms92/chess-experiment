@@ -140,6 +140,7 @@ function place(el, x, y) {
 function setGlyph(el, p) {
   const cls = isColored(p.side) ? `colored ${p.side}` : p.side;
   el.innerHTML = `<span class="piece ${cls}" title="${p.side} ${p.type}">${GLYPH[p.type]}${VS15}</span>`;
+  el.dataset.qturns = '';
   el.dataset.type = p.type;
   el.dataset.side = p.side;
 }
@@ -154,6 +155,12 @@ function pieceEl(p) {
     place(el, p.x, p.y);
   }
   if (el.dataset.type !== p.type || el.dataset.side !== p.side) setGlyph(el, p);
+  const turns = p.queenTurns || 0;
+  if (el.dataset.qturns !== String(turns)) {
+    el.dataset.qturns = turns;
+    el.querySelector('.qturns')?.remove();
+    if (turns) el.insertAdjacentHTML('beforeend', `<span class="qturns" title="Queen for ${turns} more turn${turns > 1 ? 's' : ''}">${turns}</span>`);
+  }
   return el;
 }
 
@@ -474,7 +481,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   $('playerstats').innerHTML = CONFIG.players.map((pl) => {
     const s = game.stats[pl.id];
     const piece = playerPiece(game, pl.id);
-    const what = piece ? (piece.type === pl.type ? '' : ' (pawn)') : ' (dropping in)';
+    const what = !piece ? ' (dropping in)' : piece.queenTurns ? ` (queen, ${piece.queenTurns} left)` : piece.type === pl.type ? '' : ' (pawn)';
     const cls = [pl.id === cur && !game.over ? 'current' : '', piece ? '' : 'down'].join(' ');
     const who = role === 'solo' ? '' : `<span class="ctl">${controllers(pl.id).map(esc).join(', ') || 'nobody'}</span>`;
     return `<tr class="${cls}"><td><span class="dot ${pl.id}"></span>${pl.name}${what}${who}</td>` +
@@ -497,12 +504,15 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     `Enemies on board: ${enemies}. Next spawn: about ${spawnRate(game.round).toFixed(2)} per side, ` +
     `average value ${averageSpawnValue(game.round).toFixed(2)}.`;
 
-  const banner = $('banner');
-  banner.classList.toggle('hidden', !game.over || busy);
-  if (game.over) {
+  const over = $('gameover');
+  over.classList.toggle('hidden', !game.over || busy);
+  turnEl.classList.toggle('hidden', game.over && !busy);
+  if (game.over && !busy) {
     const team = stats.reduce((a, s) => a + s.captures, 0);
-    banner.innerHTML = `<strong>Game over</strong>${game.overReason}<br>You survived ${game.round - 1} round${game.round === 2 ? '' : 's'} ` +
-      `and captured ${team} pieces.<br><small>Seed ${game.seed}</small>`;
+    over.innerHTML = `<strong>Game over</strong><span>${game.overReason}</span>` +
+      `<span>You survived ${game.round - 1} round${game.round === 2 ? '' : 's'} and captured ${team} pieces.</span>` +
+      `<small>Seed ${game.seed}</small><button id="gameover-new">New game</button>`;
+    $('gameover-new').onclick = () => { if (!busy) start(); };
   }
 
   $('log').innerHTML = game.log.slice(-80).reverse().map((l) => `<li>${l}</li>`).join('');

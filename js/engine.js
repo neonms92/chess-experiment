@@ -188,7 +188,7 @@ export function legalPlayerMoves(game) {
   const sw = CONFIG.kingRookSwap;
   if (sw && id === sw.king && !game.swapUsed) {
     const rook = playerPiece(game, sw.rook);
-    if (rook && rook.type === 'R') out.push({ x: rook.x, y: rook.y, capture: null, swap: rook });
+    if (rook && (rook.baseType || rook.type) === 'R') out.push({ x: rook.x, y: rook.y, capture: null, swap: rook });
   }
   return out;
 }
@@ -222,6 +222,8 @@ export function playerMove(game, x, y) {
     advanceTurn(game);
     return true;
   }
+  const hadPower = (p.queenTurns || 0) > 0;
+  const tookQueen = !!(mv.capture && mv.capture.type === 'Q');
   const ev = { t: 'move', id: p.id, side: p.side, from: { x: p.x, y: p.y }, to: { x, y } };
   game.events.push(ev);
   const st = game.stats[p.side];
@@ -243,13 +245,45 @@ export function playerMove(game, x, y) {
   p.x = x; p.y = y;
   p.moved = true;
   // A respawned colored pawn returns to its original piece on the top rank.
-  if (p.type === 'P' && isColored(p.side) && p.y === N - 1) {
-    p.type = playerConfig(p.side).type;
-    game.events.push({ t: 'promote', id: p.id, side: p.side, type: p.type });
-    log(game, `${cap(p.side)} pawn becomes a ${pieceName(p.type)} again`);
+  if ((p.baseType || p.type) === 'P' && isColored(p.side) && p.y === N - 1) {
+    const orig = playerConfig(p.side).type;
+    if (p.baseType) p.baseType = orig; // still a queen for now; reverts to the original piece
+    else {
+      p.type = orig;
+      game.events.push({ t: 'promote', id: p.id, side: p.side, type: p.type });
+    }
+    log(game, `${cap(p.side)} pawn becomes a ${pieceName(orig)} again`);
   }
+  // Queen power-up: taking a queen makes you a queen for a few turns (red shares it with the team).
+  const qp = CONFIG.queenPowerUp;
+  if (qp && tookQueen) {
+    const who = p.side === qp.sharer ? PLAYER_ORDER.filter((id) => id !== qp.sharer) : [p.side];
+    for (const id of who) { const q = playerPiece(game, id); if (q) powerUp(game, q); }
+  } else if (hadPower) tickPower(game, p);
   advanceTurn(game);
   return true;
+}
+
+function powerUp(game, p) {
+  const turns = CONFIG.queenPowerUp.turns;
+  if (!p.queenTurns) {
+    p.baseType = p.type;
+    p.type = 'Q';
+    game.events.push({ t: 'promote', id: p.id, side: p.side, type: 'Q' });
+  }
+  p.queenTurns = turns;
+  log(game, `${cap(p.side)} becomes a queen for ${turns} turns`);
+}
+
+// One of a powered-up player's turns has passed; revert after the last one.
+function tickPower(game, p) {
+  p.queenTurns--;
+  if (p.queenTurns > 0) return;
+  p.type = p.baseType;
+  delete p.baseType;
+  p.queenTurns = 0;
+  game.events.push({ t: 'promote', id: p.id, side: p.side, type: p.type });
+  log(game, `${cap(p.side)} is a ${pieceName(p.type)} again`);
 }
 
 export const canPass = (game) => !game.over && !game.awaitingEnemy && (CONFIG.allowPass || !legalPlayerMoves(game).length);
@@ -259,6 +293,8 @@ export function passTurn(game, force = false) {
   if (game.over || game.awaitingEnemy) return;
   game.events = [];
   log(game, `${cap(currentPlayer(game))} passes`);
+  const p = playerPiece(game, currentPlayer(game));
+  if (p && p.queenTurns) tickPower(game, p);
   advanceTurn(game);
 }
 

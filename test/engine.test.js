@@ -274,3 +274,38 @@ test('threat markers: danger vs. guarded, and check on the red king', () => {
   assert.equal(king.danger, false);
   assert.equal(knight.danger, true); // d2 knight: attacked, nobody guards it
 });
+
+test('capturing a queen makes a player a queen for two turns', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'blue', type: 'R', x: 0, y: 0 },
+    { side: 'white', type: 'Q', x: 0, y: 3 },
+    { side: 'white', type: 'Q', x: 2, y: 5 },
+  ]);
+  const blue = g.pieces.find((p) => p.side === 'blue');
+  g.turnIdx = 1;
+  assert.ok(playerMove(g, 0, 3)); // takes a queen
+  assert.deepEqual([blue.type, blue.queenTurns], ['Q', 2]);
+  g.awaitingEnemy = false; g.turnIdx = 1;
+  assert.ok(playerMove(g, 1, 4)); // turn 1 as queen
+  assert.equal(blue.queenTurns, 1);
+  g.awaitingEnemy = false; g.turnIdx = 1;
+  assert.ok(playerMove(g, 2, 5)); // turn 2 takes another queen: resets
+  assert.deepEqual([blue.type, blue.queenTurns], ['Q', 2]);
+  for (const [x, y] of [[2, 4], [2, 3]]) { g.awaitingEnemy = false; g.turnIdx = 1; assert.ok(playerMove(g, x, y)); }
+  assert.deepEqual([blue.type, blue.queenTurns], ['R', 0]);
+});
+
+test('red capturing a queen powers up the other three players', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 4, y: 4 },
+    { side: 'blue', type: 'R', x: 0, y: 0 },
+    { side: 'yellow', type: 'B', x: 7, y: 0 },
+    { side: 'green', type: 'N', x: 0, y: 7 },
+    { side: 'black', type: 'Q', x: 5, y: 5 },
+  ]);
+  g.turnIdx = 0;
+  assert.ok(playerMove(g, 5, 5));
+  assert.deepEqual(g.pieces.filter((p) => p.side !== 'red').map((p) => p.type), ['Q', 'Q', 'Q']);
+  assert.equal(g.pieces.find((p) => p.side === 'red').type, 'K');
+});
