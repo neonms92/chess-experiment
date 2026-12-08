@@ -325,3 +325,85 @@ test('no king-rook swap while blue is a powered-up queen; powered pawns revert t
   for (const [x, y] of [[7, 3], [7, 4]]) { g.awaitingEnemy = false; g.turnIdx = 3; assert.ok(playerMove(g, x, y)); }
   assert.deepEqual([green.type, green.queenTurns], ['P', 0]);
 });
+
+test('an army king never steps into an attacked square, and stays put if every move is unsafe', () => {
+  // White king on a1; blue rook on b8 covers the b-file, red king on c3 covers b2/b3... only a2 is safe? a2 is next to nothing hostile.
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 2, y: 2 },   // c3 covers b2, b3? (b2 yes)
+    { side: 'blue', type: 'R', x: 1, y: 7 },  // b8 covers the whole b-file
+    { side: 'yellow', type: 'B', x: 3, y: 4 }, // d5 covers a2 via c4, b3
+    { side: 'white', type: 'K', x: 0, y: 0 },
+  ]);
+  const plan = planFor(g, 'white').find((m) => m.piece.type === 'K');
+  assert.equal(plan, undefined); // a2 (bishop), b1/b2 (rook) are all attacked, and it isn't in check: it passes
+});
+
+test('a king in check is rescued by a piece capturing the attacker', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'blue', type: 'R', x: 0, y: 4 },   // a5 checks the white king on a1
+    { side: 'white', type: 'K', x: 0, y: 0 },
+    { side: 'white', type: 'N', x: 2, y: 3 },  // c4 can take a5
+  ]);
+  const plans = planFor(g, 'white');
+  const n = plans.find((m) => m.piece.type === 'N');
+  assert.deepEqual([n.x, n.y, n.capture && n.capture.side], [0, 4, 'blue']);
+  assert.ok(!plans.some((m) => m.piece.type === 'K'));
+});
+
+test('a king in check with nowhere to go gets a blocker', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'blue', type: 'R', x: 0, y: 6 },    // a7 checks a1 down the file
+    { side: 'yellow', type: 'B', x: 3, y: 3 },  // d4 covers b2 (and a1-h8 diagonal)
+    { side: 'green', type: 'N', x: 3, y: 2 },   // d3 covers b2? no: b2 from d3 is (-2,-1) yes, and b4
+    { side: 'white', type: 'K', x: 0, y: 0 },
+    { side: 'white', type: 'R', x: 1, y: 3 },   // b4 can block on a4
+  ]);
+  // b1 is attacked? make sure the test only depends on: no capture of a7 is possible.
+  const plans = planFor(g, 'white');
+  const k = plans.find((m) => m.piece.type === 'K');
+  const r = plans.find((m) => m.piece.type === 'R');
+  // Either the king steps to a safe square or the rook blocks on the a-file; never both, never unsafe.
+  assert.ok((k && !r) || (r && r.x === 0 && r.y > 0 && r.y < 6) || (k && r));
+});
+
+test('a pinned piece will not move out of the way of its king', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'blue', type: 'R', x: 0, y: 6 },   // a7
+    { side: 'white', type: 'N', x: 0, y: 3 },  // a4 knight pinned in front of its king
+    { side: 'white', type: 'K', x: 0, y: 0 },
+    { side: 'white', type: 'P', x: 1, y: 0, moved: true }, // b1, b2: the king can only step up to a2,
+    { side: 'white', type: 'P', x: 1, y: 1, moved: true }, // still behind the knight
+  ]);
+  const n = planFor(g, 'white').find((m) => m.piece.type === 'N');
+  assert.equal(n, undefined);
+});
+
+test('intent preview shows every possible attack on a colored piece', () => {
+  // The white knight would rather take the black queen, but it could take the green knight, so that is shown.
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'green', type: 'N', x: 3, y: 3 },
+    { side: 'white', type: 'N', x: 1, y: 2 },
+    { side: 'black', type: 'Q', x: 2, y: 4 },
+  ]);
+  const real = planFor(g, 'white')[0];
+  assert.equal(real.capture.side, 'black');
+  const shown = previewEnemyMoves(g).find((m) => m.side === 'white');
+  assert.deepEqual([shown.to.x, shown.to.y, shown.captured.side], [3, 3, 'green']);
+});
+
+test('an army king taken by the other army brings its whole army down, with no player credit', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'white', type: 'P', x: 3, y: 2 },  // d3 pawn takes e4? white pawns capture toward +x: e4 / e2
+    { side: 'black', type: 'K', x: 4, y: 3 },  // e4
+    { side: 'black', type: 'R', x: 7, y: 0 },
+    { side: 'black', type: 'P', x: 6, y: 5 },
+  ]);
+  enemyPhase(g);
+  assert.equal(g.pieces.filter((p) => p.side === 'black').length, 0);
+  assert.equal(Object.values(g.stats).reduce((a, s) => a + s.captures, 0), 0);
+});

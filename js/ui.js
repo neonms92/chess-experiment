@@ -65,7 +65,7 @@ function showState(state) {
   const url = new URL(location.href);
   url.searchParams.set('seed', game.seed);
   url.searchParams.delete('join');
-  history.replaceState(null, '', url);
+  history.replaceState(history.state, '', url);
   render();
 }
 
@@ -344,6 +344,21 @@ function onSquare(x, y) {
 
 $('pass').addEventListener('click', () => { if (!busy && canPass(game)) act({ t: 'pass' }); });
 $('undo').addEventListener('click', () => { if (!busy && undoInfo.undo) act({ t: 'undo' }); });
+
+// Browser Back = Undo. While there is something this screen may undo, one extra history
+// entry sits on top; Back pops it and we undo instead of leaving. With nothing to undo,
+// Back carries on as normal.
+const canUndoHere = () => !!undoInfo.undo && mayMove(undoInfo.undoColor);
+function syncBackGuard() {
+  if (canUndoHere() && !(history.state && history.state.crossfireUndo)) {
+    history.pushState({ crossfireUndo: true }, '', location.href);
+  }
+}
+window.addEventListener('popstate', () => {
+  if (busy || waiting) { history.pushState({ crossfireUndo: true }, '', location.href); return; }
+  if (canUndoHere()) act({ t: 'undo' });
+  else history.back();
+});
 $('newgame').addEventListener('click', () => { if (!busy) restart(); });
 $('restart-seed').addEventListener('click', () => { if (!busy) restart(+$('seed').value | 0); });
 $('intent').addEventListener('change', () => render());
@@ -517,6 +532,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     $(id).disabled = (busy && id !== 'seed') || role === 'guest';
     $(id).title = role === 'guest' ? 'Only the host can start a new game' : '';
   }
+  syncBackGuard();
   renderNet();
 
   const enemies = game.pieces.filter((p) => isArmy(p.side)).length;

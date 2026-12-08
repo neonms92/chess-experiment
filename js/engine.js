@@ -322,14 +322,90 @@ function captureScore(m) {
   return valueOf(m.capture) * 2 + (CONFIG.preferColoredOnTie && isColored(m.capture.side) ? 1 : 0);
 }
 
+// ---------- army king safety ----------
+// Is (x, y) attacked by anything hostile to `army` (colored pieces or the other army)?
+function attackedFor(army, pieces, x, y) {
+  const grid = buildGrid(pieces);
+  return pieces.some((q) => q.side !== army && attackedSquares(q, grid).some((s) => s.x === x && s.y === y));
+}
+// The board after `piece` makes move `m` (pieces are copied, not changed).
+function afterMove(pieces, piece, m) {
+  return pieces.filter((q) => q !== m.capture).map((q) => (q === piece ? { ...q, x: m.x, y: m.y } : q));
+}
+// Chebyshev distance from (x, y) to the nearest piece hostile to `army`.
+function nearestHostile(army, pieces, x, y) {
+  let d = 99;
+  for (const q of pieces) if (q.side !== army) d = Math.min(d, Math.max(Math.abs(q.x - x), Math.abs(q.y - y)));
+  return d;
+}
+
 // Every piece of one army picks a move from the same snapshot of the board.
+// An army with a king protects it above all else:
+//  - The king never steps onto an attacked square. With no safe move it stays put,
+//    unless it is already in check.
+//  - In check, the king picks the army's rescue: a piece (or the king) captures the
+//    attacker, else the king steps to safety, else a piece blocks the line. That piece's
+//    move is decided by the king.
+//  - No piece of the army may make a move that leaves its king attacked.
 export function planArmyMoves(game, army) {
   const grid = buildGrid(game.pieces);
   const colored = game.pieces.filter((p) => isColored(p.side));
   const plans = [], wishes = [];
+  const king = game.pieces.find((p) => p.side === army && p.type === 'K');
+  const dictated = new Map(); // piece -> { move, alts }
+  let base = game.pieces;      // the board the rest of the army checks king safety against
+  let safety = !!king;
+  const safeOn = (pieces, piece, m) => {
+    const after = afterMove(pieces, piece, m);
+    const k = after.find((q) => q.id === king.id);
+    return !k || !attackedFor(army, after, k.x, k.y);
+  };
+
+  if (king) {
+    const inCheck = attackedFor(army, game.pieces, king.x, king.y);
+    if (inCheck) {
+      const rescues = [];
+      for (const p of game.pieces) {
+        if (p.side !== army) continue;
+        for (const m of movesFor(p, grid)) if (safeOn(game.pieces, p, m)) rescues.push({ piece: p, m });
+      }
+      const kind = (r) => (r.m.capture ? 0 : r.piece === king ? 1 : 2); // capture, then step away, then block
+      rescues.sort((a, b) => kind(a) - kind(b)
+        || (a.m.capture && b.m.capture ? captureScore(b.m) - captureScore(a.m) : 0)
+        || valueOf(a.piece) - valueOf(b.piece) || a.piece.id - b.piece.id);
+      if (rescues.length) {
+        const { piece, m } = rescues[0];
+        const alts = piece === king ? rescues.filter((r) => r.piece === king && r.m !== m).map((r) => r.m) : [];
+        dictated.set(piece, { move: m, alts });
+        base = afterMove(game.pieces, piece, m);
+        log(game, `${army} king is in check: ${piece === king ? 'it ' + (m.capture ? 'captures' : 'steps away') : pieceName(piece.type) + (m.capture ? ' captures the attacker' : ' blocks')}`);
+      } else {
+        safety = false; // nothing saves it: everyone acts normally
+      }
+    } else {
+      const safe = movesFor(king, grid).filter((m) => safeOn(game.pieces, king, m));
+      const caps = safe.filter((m) => m.capture).sort((a, b) => captureScore(b) - captureScore(a));
+      const quiet = safe.filter((m) => !m.capture)
+        .map((m, i) => ({ m, d: nearestHostile(army, afterMove(game.pieces, king, m), m.x, m.y), i }))
+        .sort((a, b) => b.d - a.d || a.i - b.i).map((o) => o.m);
+      const choice = caps[0] || quiet[0];
+      if (choice) {
+        dictated.set(king, { move: choice, alts: caps.length ? quiet : quiet.slice(1) });
+        base = afterMove(game.pieces, king, choice);
+      } // else every move walks into check: the king passes
+    }
+  }
+
   for (const p of game.pieces) {
     if (p.side !== army) continue;
-    const moves = movesFor(p, grid);
+    if (dictated.has(p)) {
+      const { move, alts } = dictated.get(p);
+      plans.push({ piece: p, ...move, alts });
+      continue;
+    }
+    if (p === king && safety) continue; // the king only moves through its own decision above
+    const ok = (m) => !safety || p === king || safeOn(base, p, m);
+    const moves = movesFor(p, grid).filter(ok);
     const ignores = CONFIG.ignoresProtection.includes(p.type);
 
     // 1) Greedy capture: opposite army always; colored only if undefended (or this piece ignores that).
@@ -364,7 +440,8 @@ export function planArmyMoves(game, army) {
       // Blocked by a friendly piece: try anyway, so a column of pawns can advance together.
       const { dx, dy } = pawnDir(p);
       const fx = p.x + dx, fy = p.y + dy, ahead = inBounds(fx, fy) && grid[fx][fy];
-      if (ahead && ahead.side === p.side) plans.push({ piece: p, x: fx, y: fy, capture: null, alts: [] });
+      const m = { x: fx, y: fy, capture: null };
+      if (ahead && ahead.side === p.side && ok(m)) plans.push({ piece: p, ...m, alts: [] });
     }
   }
   return { plans, wishes };
@@ -410,6 +487,13 @@ function resolveArmy(game, plans) {
     const c = m.capture;
     removePiece(game, c);
     go(m, c);
+    if (c.type === 'K' && isArmy(c.side) && CONFIG.kingCaptureWipesArmy) {
+      // An army whose king falls falls with it, whoever took the king. No player gets credit.
+      const rest = game.pieces.filter((q) => q.side === c.side);
+      for (const q of rest) removePiece(game, q);
+      game.events.push({ t: 'wipe', by: m.piece.side, army: c.side, pieces: rest.map(snap) });
+      log(game, `${m.piece.side} topples the ${c.side} king: all ${rest.length} other ${c.side} pieces fall!`);
+    }
   }
 
   let pending = [...plans.filter((m) => !m.capture), ...fallback].sort((a, b) => a.piece.id - b.piece.id);
@@ -505,12 +589,26 @@ export function enemyPhase(game, { preview = false } = {}) {
 }
 
 // What the enemies would do if the players stopped moving now. Used for the intent arrows.
+// The intent arrows. Mostly a simulation of the enemy turn, but any enemy piece that
+// could take a colored piece right now is shown taking it (its most valuable such
+// target), whether or not it really will. So a surprise is always a pleasant one.
 export function previewEnemyMoves(game) {
   const g = cloneGame(game);
   g.events = [];
   g.awaitingEnemy = false;
   enemyPhase(g, { preview: true });
-  return g.events.filter((e) => e.t === 'move');
+  const moves = g.events.filter((e) => e.t === 'move');
+  const grid = buildGrid(game.pieces);
+  const threats = new Map();
+  for (const p of game.pieces) {
+    if (!isArmy(p.side)) continue;
+    const ignores = CONFIG.ignoresProtection.includes(p.type);
+    const best = movesFor(p, grid)
+      .filter((m) => m.capture && isColored(m.capture.side) && (ignores || !isProtected(m.capture, grid, game.pieces)))
+      .sort((a, b) => valueOf(b.capture) - valueOf(a.capture))[0];
+    if (best) threats.set(p.id, { t: 'move', id: p.id, side: p.side, from: { x: p.x, y: p.y }, to: { x: best.x, y: best.y }, captured: snap(best.capture), threat: true });
+  }
+  return [...moves.filter((m) => !threats.has(m.id)), ...threats.values()];
 }
 
 // ---------- spawning ----------

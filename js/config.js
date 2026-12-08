@@ -59,8 +59,9 @@ export const CONFIG = {
   // What happens when an enemy pawn reaches the far edge: 'queen' | 'remove' | 'stay'.
   pawnPromotion: 'queen',
 
-  // A player who captures an army's king also captures every other piece of that army.
-  // (An army king taken by the other army is just a normal capture.)
+  // When an army's king is captured, every other piece of that army falls too. A player
+  // who takes the king is credited with the whole army; if the other army takes it,
+  // nobody is credited.
   kingCaptureWipesArmy: true,
 
   spawn: {
