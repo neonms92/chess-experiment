@@ -35,8 +35,9 @@ main { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 20px; align-item
 .layers { position: absolute; top: 3px; left: 3px; right: 3px; bottom: 3px; pointer-events: none; }
 .layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; }
 #dust { z-index: 1; }
-.pieces { z-index: 2; }
-.overlay { z-index: 3; }
+#lines { z-index: 2; }
+.pieces { z-index: 3; }
+.overlay { z-index: 4; }
 .pc { position: absolute; width: 12.5%; height: 12.5%; display: flex; align-items: center; justify-content: center; font-size: min(9vw, 60px); line-height: 1; will-change: transform; }
 .piece { position: relative; pointer-events: none; }
 .piece.white { color: #fbf8ef; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 1px #000; }
@@ -51,9 +52,9 @@ main { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 20px; align-item
 .overlay line { stroke-width: 0.09; stroke-linecap: round; opacity: 0.8; }
 .overlay line.white { stroke: #f4f1e8; }
 .overlay line.black { stroke: #222; }
-.overlay line.defense { stroke-width: 0.06; opacity: 0.9; stroke-dasharray: none; filter: drop-shadow(0 0 0.02px #000); }
-.overlay line.defense.red { stroke: var(--red); } .overlay line.defense.blue { stroke: var(--blue); }
-.overlay line.defense.yellow { stroke: var(--yellow); } .overlay line.defense.green { stroke: var(--green); }
+#lines line.defense { stroke-width: 0.06; stroke-linecap: round; opacity: 0.9; filter: drop-shadow(0 0 0.02px #000); }
+#lines line.defense.red { stroke: var(--red); } #lines line.defense.blue { stroke: var(--blue); }
+#lines line.defense.yellow { stroke: var(--yellow); } #lines line.defense.green { stroke: var(--green); }
 .overlay line.capture { stroke-dasharray: 0.18 0.1; }
 
 .gameover { background: #2a2d34; border: 1px solid #d63a2f; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
