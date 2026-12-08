@@ -29,15 +29,59 @@ test('starting position and turn order', () => {
   assert.equal(currentPlayer(g), 'red');
 });
 
-test('white pawn moves right, black pawn moves left', () => {
+test('white pawn moves right, black pawn moves left, two squares on their first move', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 4, y: 7 },
     { side: 'white', type: 'P', x: 0, y: 0 },
     { side: 'black', type: 'P', x: 7, y: 0 },
   ]);
   g.awaitingEnemy = true; runEnemyTurn(g);
-  assert.ok(g.pieces.some((p) => p.side === 'white' && p.x === 1 && p.y === 0));
-  assert.ok(g.pieces.some((p) => p.side === 'black' && p.x === 6 && p.y === 0));
+  const white = g.pieces.find((p) => p.id === 2), black = g.pieces.find((p) => p.id === 3);
+  assert.deepEqual([white.x, white.y], [2, 0]);
+  assert.deepEqual([black.x, black.y], [5, 0]);
+  enemyPhase(g); // second move: one square
+  assert.deepEqual([white.x, black.x], [3, 4]);
+});
+
+test('colored pawn can step two squares on its first move only', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'green', type: 'P', x: 3, y: 0 },
+  ]);
+  g.turnIdx = 3;
+  assert.deepEqual(legalPlayerMoves(g).map((m) => m.y).sort(), [1, 2]);
+  assert.ok(playerMove(g, 3, 2));
+  g.awaitingEnemy = false; g.turnIdx = 3;
+  assert.deepEqual(legalPlayerMoves(g).map((m) => m.y), [3]);
+});
+
+test('enemies always move when they have a legal move', () => {
+  // A rook already next to the only colored piece has no "improving" move, but must still move.
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 0, y: 7 },
+    { side: 'blue', type: 'R', x: 1, y: 6 },  // guards a7? rook b7 guards a7 and b8
+    { side: 'black', type: 'R', x: 7, y: 6 },
+  ]);
+  enemyPhase(g);
+  const r = g.pieces.find((p) => p.side === 'black');
+  assert.notDeepEqual([r.x, r.y], [7, 6]);
+});
+
+test('red king and blue rook can trade places once per game', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 4, y: 3 },
+    { side: 'blue', type: 'R', x: 0, y: 0 },
+    { side: 'white', type: 'P', x: 0, y: 7 },
+  ]);
+  g.turnIdx = 0;
+  const sw = legalPlayerMoves(g).find((m) => m.swap);
+  assert.deepEqual([sw.x, sw.y], [0, 0]);
+  assert.ok(playerMove(g, 0, 0));
+  const k = g.pieces.find((p) => p.side === 'red'), r = g.pieces.find((p) => p.side === 'blue');
+  assert.deepEqual([k.x, k.y, r.x, r.y], [0, 0, 4, 3]);
+  assert.equal(g.swapUsed, true);
+  g.awaitingEnemy = false; g.turnIdx = 0;
+  assert.ok(!legalPlayerMoves(g).some((m) => m.swap));
 });
 
 test('enemies capture each other greedily, highest value first', () => {
@@ -170,7 +214,7 @@ test('capturing the red king ends the game', () => {
   assert.equal(g.over, true);
 });
 
-test('two enemies chasing one target: cheaper attacker takes it, other stays', () => {
+test('two enemies chasing one target: cheaper attacker takes it, the other moves elsewhere', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 7, y: 7 },
     { side: 'white', type: 'P', x: 2, y: 2 },
@@ -181,14 +225,15 @@ test('two enemies chasing one target: cheaper attacker takes it, other stays', (
   const pawn = g.pieces.find((p) => p.type === 'P');
   const rook = g.pieces.find((p) => p.type === 'R');
   assert.deepEqual([pawn.x, pawn.y], [3, 3]);
-  assert.deepEqual([rook.x, rook.y], [3, 0]);
+  assert.notDeepEqual([rook.x, rook.y], [3, 3]);
+  assert.notDeepEqual([rook.x, rook.y], [3, 0]);
 });
 
 test('pawn chains advance together', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 7, y: 7 },
-    { side: 'white', type: 'P', x: 1, y: 0 },
-    { side: 'white', type: 'P', x: 0, y: 0 },
+    { side: 'white', type: 'P', x: 1, y: 0, moved: true },
+    { side: 'white', type: 'P', x: 0, y: 0, moved: true },
   ]);
   enemyPhase(g);
   assert.deepEqual(g.pieces.filter((p) => p.side === 'white').map((p) => p.x).sort(), [1, 2]);
@@ -228,4 +273,55 @@ test('threat markers: danger vs. guarded, and check on the red king', () => {
   const king = th.get(1), knight = th.get(3);
   assert.equal(king.danger, false);
   assert.equal(knight.danger, true); // d2 knight: attacked, nobody guards it
+});
+
+test('capturing a queen makes a player a queen for two turns', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'blue', type: 'R', x: 0, y: 0 },
+    { side: 'white', type: 'Q', x: 0, y: 3 },
+    { side: 'white', type: 'Q', x: 2, y: 5 },
+  ]);
+  const blue = g.pieces.find((p) => p.side === 'blue');
+  g.turnIdx = 1;
+  assert.ok(playerMove(g, 0, 3)); // takes a queen
+  assert.deepEqual([blue.type, blue.queenTurns], ['Q', 2]);
+  g.awaitingEnemy = false; g.turnIdx = 1;
+  assert.ok(playerMove(g, 1, 4)); // turn 1 as queen
+  assert.equal(blue.queenTurns, 1);
+  g.awaitingEnemy = false; g.turnIdx = 1;
+  assert.ok(playerMove(g, 2, 5)); // turn 2 takes another queen: resets
+  assert.deepEqual([blue.type, blue.queenTurns], ['Q', 2]);
+  for (const [x, y] of [[2, 4], [2, 3]]) { g.awaitingEnemy = false; g.turnIdx = 1; assert.ok(playerMove(g, x, y)); }
+  assert.deepEqual([blue.type, blue.queenTurns], ['R', 0]);
+});
+
+test('red capturing a queen powers up the other three players', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 4, y: 4 },
+    { side: 'blue', type: 'R', x: 0, y: 0 },
+    { side: 'yellow', type: 'B', x: 7, y: 0 },
+    { side: 'green', type: 'N', x: 0, y: 7 },
+    { side: 'black', type: 'Q', x: 5, y: 5 },
+  ]);
+  g.turnIdx = 0;
+  assert.ok(playerMove(g, 5, 5));
+  assert.deepEqual(g.pieces.filter((p) => p.side !== 'red').map((p) => p.type), ['Q', 'Q', 'Q']);
+  assert.equal(g.pieces.find((p) => p.side === 'red').type, 'K');
+});
+
+test('no king-rook swap while blue is a powered-up queen; powered pawns revert to pawns', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 4, y: 3 },
+    { side: 'blue', type: 'Q', baseType: 'R', queenTurns: 2, x: 0, y: 0 },
+    { side: 'green', type: 'P', x: 6, y: 1, moved: true },
+    { side: 'white', type: 'Q', x: 7, y: 2 },
+  ]);
+  g.turnIdx = 0;
+  assert.ok(!legalPlayerMoves(g).some((m) => m.swap));
+  const green = g.pieces.find((p) => p.side === 'green');
+  g.turnIdx = 3;
+  assert.ok(playerMove(g, 7, 2)); // pawn takes a queen
+  for (const [x, y] of [[7, 3], [7, 4]]) { g.awaitingEnemy = false; g.turnIdx = 3; assert.ok(playerMove(g, x, y)); }
+  assert.deepEqual([green.type, green.queenTurns], ['P', 0]);
 });

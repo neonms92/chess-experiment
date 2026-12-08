@@ -56,9 +56,11 @@ main { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 20px; align-item
 .overlay line.defense.yellow { stroke: var(--yellow); } .overlay line.defense.green { stroke: var(--green); }
 .overlay line.capture { stroke-dasharray: 0.18 0.1; }
 
-.banner { position: absolute; inset: 30% 8%; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: rgba(15,15,20,0.9); border-radius: 10px; padding: 16px; font-size: 1.2rem; }
-.banner.hidden { display: none; }
-.banner strong { font-size: 1.8rem; margin-bottom: 6px; }
+.gameover { background: #2a2d34; border: 1px solid #d63a2f; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.gameover.hidden { display: none; }
+.gameover strong { font-size: 1.5rem; }
+.gameover small { color: var(--muted); }
+.gameover button { align-self: flex-start; margin-top: 4px; }
 
 .panel { flex: 1 1 280px; max-width: 420px; display: flex; flex-direction: column; gap: 12px; }
 .turn { font-size: 1.3rem; font-weight: 600; padding: 10px 12px; border-radius: 8px; background: #2a2d34; border-left: 8px solid var(--muted); }
@@ -144,3 +146,12 @@ header .netbtn { grid-row: span 2; }
 .players .ctl { display: block; font-size: 0.75rem; color: var(--muted); margin-left: 16px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: #3a3e48; border: 1px solid #666; border-radius: 8px; padding: 8px 14px; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 20; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Once-per-game king/rook swap target. */
+.sq.target.swap::after { width: 86%; height: 86%; background: transparent; border: 4px dashed rgba(214, 58, 47, 0.85); }
+.sq.target.swap::before { content: '⇄'; position: absolute; top: 2px; right: 5px; font-size: 18px; font-weight: 700; color: #d63a2f; z-index: 4; pointer-events: none; }
+
+/* Queen power-up: turns left, shown as a badge on the piece. */
+.pc .qturns { position: absolute; right: 6%; top: 4%; min-width: 1.3em; height: 1.3em; border-radius: 50%; background: #f4d03f; color: #222;
+  font-size: max(10px, min(2.6vw, 15px)); font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #222; }
+.turn.hidden { display: none; }
