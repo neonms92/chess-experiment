@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crossfire: co-op chess</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Crossfire</h1>
+    <p class="tagline">Four colored pieces hold the center. White pours in from the left, black from the right. Survive.</p>
+  </header>
+  <main>
+    <section class="board-wrap">
+      <div id="board" class="board" aria-label="Chess board"></div>
+      <svg id="overlay" class="overlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <marker id="head-white" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="#f4f1e8" stroke="#333" stroke-width="0.4"/></marker>
+          <marker id="head-black" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="#222"/></marker>
+        </defs>
+        <g id="arrows"></g>
+      </svg>
+      <div id="banner" class="banner hidden"></div>
+    </section>
+    <aside class="panel">
+      <div id="turn" class="turn"></div>
+      <div class="stats">
+        <div><span class="label">Round</span><span id="round">1</span></div>
+        <div><span class="label">Survived</span><span id="survived">0</span></div>
+        <div><span class="label">Captures</span><span id="captures">0</span></div>
+        <div><span class="label">Points</span><span id="points">0</span></div>
+      </div>
+      <div class="buttons">
+        <button id="pass">Pass turn</button>
+        <button id="undo">Undo</button>
+        <button id="newgame">New game</button>
+      </div>
+      <label class="toggle"><input type="checkbox" id="intent" checked> Show what enemies will do next</label>
+      <label class="toggle"><input type="checkbox" id="threats"> Shade squares enemies attack</label>
+      <div class="seed">
+        <label for="seed">Seed</label>
+        <input id="seed" type="number">
+        <button id="restart-seed">Restart with seed</button>
+      </div>
+      <div id="spawninfo" class="spawninfo"></div>
+      <details>
+        <summary>How to play</summary>
+        <ul>
+          <li>Turn order: Green knight, Yellow bishop, Blue rook, Red king. Click your piece's destination to move.</li>
+          <li>After Red, every white and black piece moves at once, then new pieces enter from the edges.</li>
+          <li>Enemies always take the most valuable piece they can. They'll take each other freely, but only take a colored piece that no other colored piece defends.</li>
+          <li>If the red king is captured, the game ends. Other captured players sit out.</li>
+          <li>No check or checkmate rules. The colored pieces can't take each other.</li>
+        </ul>
+      </details>
+      <h2>Log</h2>
+      <ol id="log" class="log" reversed></ol>
+    </aside>
+  </main>
+  <script type="module" src="js/ui.js"></script>
+</body>
+</html>
