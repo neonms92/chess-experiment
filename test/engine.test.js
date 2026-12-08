@@ -36,6 +36,51 @@ test('the extra pawn roll is uncapped: round 250 always brings at least two more
   for (const army of ['white', 'black']) assert.ok(g.pieces.filter((p) => p.side === army && p.type === 'P').length >= 2);
 });
 
+test('en passant: a green pawn takes a black pawn on the square it skipped', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'green', type: 'P', x: 5, y: 2, moved: true },
+    { side: 'black', type: 'P', x: 3, y: 3, moved: true, ep: { x: 4, y: 3, round: 1 } },
+  ]);
+  g.turnIdx = 3;
+  const m = legalPlayerMoves(g).find((q) => q.x === 4 && q.y === 3);
+  assert.ok(m && m.ep && m.capture.side === 'black');
+  assert.ok(playerMove(g, 4, 3));
+  assert.equal(g.pieces.filter((p) => p.side === 'black').length, 0);
+  assert.deepEqual(g.events[0].captured, { id: 3, side: 'black', type: 'P', x: 3, y: 3 });
+});
+
+test('en passant: a white pawn takes a green pawn that just double-stepped, shown in the preview', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'green', type: 'P', x: 4, y: 1 },
+    { side: 'white', type: 'P', x: 3, y: 1, moved: true },
+  ]);
+  g.turnIdx = 3;
+  assert.ok(playerMove(g, 4, 3));
+  assert.deepEqual(g.pieces.find((p) => p.side === 'green').ep, { x: 4, y: 2, round: 1 });
+  const arrow = previewEnemyMoves(g).find((e) => e.side === 'white');
+  assert.deepEqual([arrow.to, arrow.captured.side], [{ x: 4, y: 2 }, 'green']);
+  assert.ok(coloredThreats(g).get(2).danger);
+  runEnemyTurn(g);
+  assert.ok(!g.pieces.some((p) => p.side === 'green'));
+  assert.deepEqual(g.pieces.filter((p) => p.side === 'white').map((p) => [p.x, p.y]), [[4, 2]]);
+});
+
+test('en passant window closes once the double-stepper has moved on', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'green', type: 'P', x: 4, y: 3, moved: true, ep: { x: 4, y: 2, round: 1 } },
+    { side: 'white', type: 'P', x: 3, y: 1, moved: true },
+  ]);
+  g.round = 2; g.turnIdx = 0; // a round later: green's own turn comes before white's again
+  assert.ok(!previewEnemyMoves(g).some((e) => e.side === 'white' && e.captured));
+  assert.ok(!coloredThreats(g).has(2));
+  passTurn(g, true); // red
+  passTurn(g, true); // green: clears its window
+  assert.equal(g.pieces.find((p) => p.side === 'green').ep, undefined);
+});
+
 test('white pawn moves right, black pawn moves left, two squares on their first move', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 4, y: 7 },
