@@ -4,6 +4,8 @@ import {
   currentPlayer, playerPiece, canPass, isDropping, defenseLinks, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
   spawnRate, averageSpawnValue, cloneGame, sqName,
 } from './engine.js';
+import { Table, COLORS, randomRoom, rosterMessage } from './netplay.js';
+import { Net } from './net.js';
 
 const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
 const VS15 = '︎'; // ask for text (not emoji) presentation
@@ -25,13 +27,22 @@ const dustEl = $('dust');
 const arrowsEl = $('arrows');
 const fxEl = $('fx');
 
-let game;
-let undoStack = [];
-let busy = false;
+let game;            // what this screen shows (a copy; never the table's own object)
+let table;           // solo and host: the authoritative game. Guests have none.
+let busy = false;    // animations are playing
 let enemyAnimating = false;
 let lastEnemySquares = new Set();
 const pieceEls = new Map(); // piece id -> element
 const dustEls = new Map(); // dust seed -> <g>
+
+// Network play. role: 'solo' | 'host' | 'guest'.
+let role = 'solo';
+let net = null;
+let room = '';
+let roster = [];     // [{ id, name, host, colors: [...] }], the host's list, mirrored to guests
+let waiting = false; // guest: a request is on its way to the host
+let undoInfo = { undo: 0, undoColor: null, v: 0 };
+let latest = null;   // the state at the end of the last message (what a solo game resumes from)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -40,21 +51,69 @@ function seedFromUrl() {
   return s !== null && s !== '' && !isNaN(+s) ? (+s | 0) : undefined;
 }
 
-function start(seed) {
-  game = newGame(seed);
-  undoStack = [];
-  busy = false;
+// Jump straight to a state, no animation (new game, joining, restart).
+function showState(state) {
+  game = state;
   lastEnemySquares = new Set();
   for (const el of pieceEls.values()) el.remove();
   pieceEls.clear();
   for (const el of dustEls.values()) el.remove();
   dustEls.clear();
+  removeFloater();
   $('seed').value = game.seed;
   const url = new URL(location.href);
   url.searchParams.set('seed', game.seed);
+  url.searchParams.delete('join');
   history.replaceState(null, '', url);
   render();
 }
+
+// ---------- every change goes through here ----------
+// Messages from a Table are played one after another, on every screen, in the order they were made.
+let queue = Promise.resolve(), queued = 0;
+function show(msg) {
+  latest = msg.frames ? msg.frames[msg.frames.length - 1].state : msg.state;
+  queued++;
+  busy = true;
+  queue = queue.then(async () => {
+    if (msg.t === 'play') await playFrames(msg.frames);
+    else if (msg.t === 'undo') await showUndo(msg.state);
+    else showState(msg.state);
+    undoInfo = { undo: msg.undo, undoColor: msg.undoColor, v: msg.v };
+  }).catch((e) => console.error(e)).then(() => {
+    if (--queued === 0) { busy = false; render(); }
+  });
+}
+
+// The host (or a solo player) made a change: send it to the guests and play it here.
+function publish(msg) {
+  if (role === 'host') net.broadcast(msg);
+  show(msg);
+}
+
+// This screen's player tried to do something.
+function act(action) {
+  if (role === 'guest') {
+    if (waiting) return;
+    waiting = true;
+    net.send({ t: 'req', action: { ...action, v: undoInfo.v } });
+    render();
+    return;
+  }
+  const res = table.apply(action, role === 'host' ? colorsOf(myId()) : null);
+  if (res.error) { toast(res.error); return; }
+  publish(res);
+}
+
+function restart(seed) {
+  if (role === 'guest') return;
+  publish(table.reset(newGame(seed)));
+}
+
+const myId = () => (role === 'guest' ? net && net.id : 'host');
+const colorsOf = (id) => new Set((roster.find((p) => p.id === id) || { colors: [] }).colors);
+const mayMove = (color) => role === 'solo' || (!!color && colorsOf(myId()).has(color));
+const controllers = (color) => roster.filter((p) => p.colors.includes(color)).map((p) => (p.id === myId() ? 'you' : p.name));
 
 // ---------- board squares (static) ----------
 const squares = [];
@@ -227,48 +286,28 @@ async function playEvents(events, moveMs) {
   }
 }
 
-// ---------- input ----------
-async function onSquare(x, y) {
-  if (busy || game.over || game.awaitingEnemy) return;
-  // A boxed-in player can tap their own piece to pass.
-  const me = playerPiece(game, currentPlayer(game));
-  if (me && me.x === x && me.y === y && !legalPlayerMoves(game).length && canPass(game)) {
-    undoStack.push(cloneGame(game));
-    passTurn(game);
-    await afterPlayerAction();
-    return;
+// ---------- playback ----------
+async function playFrames(frames) {
+  for (const f of frames) {
+    game = f.state;
+    if (f.enemy) {
+      const moves = game.events.filter((e) => e.t === 'move').length;
+      const per = Math.min(A.moveMs, moves ? A.enemyTurnMaxMs / moves : A.moveMs);
+      enemyAnimating = true;
+      render({ piecesToo: false, hideArrows: true });
+      await playEvents(game.events, per);
+      enemyAnimating = false;
+      lastEnemySquares = new Set(game.events.filter((e) => e.t === 'move')
+        .flatMap((e) => [e.from.x + ',' + e.from.y, e.to.x + ',' + e.to.y]));
+    } else {
+      render({ piecesToo: false });
+      await playEvents(game.events, A.moveMs);
+      render();
+    }
   }
-  if (!legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) return;
-  undoStack.push(cloneGame(game));
-  playerMove(game, x, y);
-  await afterPlayerAction();
 }
 
-async function afterPlayerAction() {
-  busy = true;
-  render({ piecesToo: false });
-  await playEvents(game.events, A.moveMs);
-  render();
-  if (game.awaitingEnemy) {
-    runEnemyTurn(game);
-    undoStack = [];
-    const moves = game.events.filter((e) => e.t === 'move').length;
-    const per = Math.min(A.moveMs, moves ? A.enemyTurnMaxMs / moves : A.moveMs);
-    enemyAnimating = true;
-    render({ piecesToo: false, hideArrows: true });
-    await playEvents(game.events, per);
-    enemyAnimating = false;
-    lastEnemySquares = new Set(game.events.filter((e) => e.t === 'move')
-      .flatMap((e) => [e.from.x + ',' + e.from.y, e.to.x + ',' + e.to.y]));
-  }
-  busy = false;
-  render();
-}
-
-async function undo() {
-  if (busy || !undoStack.length) return;
-  busy = true;
-  const prev = undoStack.pop();
+async function showUndo(prev) {
   const before = new Map(game.pieces.map((p) => [p.id, p]));
   const anims = [];
   for (const p of prev.pieces) {
@@ -280,19 +319,23 @@ async function undo() {
   syncDust();
   for (const p of prev.pieces) if (!before.has(p.id)) anims.push(popIn(pieceEl(p)));
   await Promise.all(anims);
-  busy = false;
-  render();
 }
 
-$('pass').addEventListener('click', async () => {
-  if (busy || !canPass(game)) return;
-  undoStack.push(cloneGame(game));
-  passTurn(game);
-  await afterPlayerAction();
-});
-$('undo').addEventListener('click', undo);
-$('newgame').addEventListener('click', () => { if (!busy) start(); });
-$('restart-seed').addEventListener('click', () => { if (!busy) start(+$('seed').value | 0); });
+// ---------- input ----------
+function onSquare(x, y) {
+  if (busy || waiting || game.over || game.awaitingEnemy) return;
+  if (!mayMove(currentPlayer(game))) return;
+  // A boxed-in player can tap their own piece to pass.
+  const me = playerPiece(game, currentPlayer(game));
+  if (me && me.x === x && me.y === y && !legalPlayerMoves(game).length && canPass(game)) { act({ t: 'pass' }); return; }
+  if (!legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) return;
+  act({ t: 'move', x, y });
+}
+
+$('pass').addEventListener('click', () => { if (!busy && canPass(game)) act({ t: 'pass' }); });
+$('undo').addEventListener('click', () => { if (!busy && undoInfo.undo) act({ t: 'undo' }); });
+$('newgame').addEventListener('click', () => { if (!busy) restart(); });
+$('restart-seed').addEventListener('click', () => { if (!busy) restart(+$('seed').value | 0); });
 $('intent').addEventListener('change', () => render());
 $('threats').addEventListener('change', () => render());
 $('defense').addEventListener('change', () => render());
@@ -303,6 +346,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   const me = playerPiece(game, currentPlayer(game));
   const grid = buildGrid(game.pieces);
   const idle = !busy && !game.over && !game.awaitingEnemy;
+  const mine = idle && !waiting && mayMove(currentPlayer(game));
 
   const threatened = new Set();
   if ($('threats').checked) {
@@ -317,7 +361,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     const el = sqEl(x, y);
     const th = threatAt.get(x + ',' + y);
     el.classList.toggle('check', !!(th && losing && th.piece.id === losing.id));
-    const mv = idle && moves.find((m) => m.x === x && m.y === y);
+    const mv = mine && moves.find((m) => m.x === x && m.y === y);
     el.classList.toggle('target', !!mv);
     el.classList.toggle('capture', !!(mv && mv.capture));
     el.classList.toggle('active-piece', !!(idle && me && me.x === x && me.y === y));
@@ -406,9 +450,13 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   if (dropping) showFloater(cur); else if (!busy) removeFloater();
   const turnEl = $('turn');
   turnEl.className = 'turn ' + (game.over || game.awaitingEnemy || enemyAnimating || cur === undefined ? '' : cur);
+  const curName = cur === undefined ? '' : CONFIG.players.find((p) => p.id === cur).name;
+  const others = cur === undefined ? [] : controllers(cur);
   turnEl.textContent = enemyAnimating || game.awaitingEnemy ? 'White, then black, are moving…'
     : game.over ? 'Game over'
-    : busy ? '…'
+    : busy || waiting ? '…'
+    : !mayMove(cur) ? (others.length ? `${curName}'s turn: waiting for ${others.join(', ')}`
+      : `${curName}'s turn: nobody has ${curName} yet${role === 'host' ? ' (tick it in 📡)' : ''}`)
     : dropping && moves.length ? `${CONFIG.players.find((p) => p.id === cur).name}: tap a bottom-row square to drop your pawn in`
     : dropping ? `${CONFIG.players.find((p) => p.id === cur).name} can't drop in yet (bottom row is full): Pass`
     : !moves.length ? `${CONFIG.players.find((p) => p.id === cur).name} is boxed in: tap the piece or Pass`
@@ -424,15 +472,21 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     const piece = playerPiece(game, pl.id);
     const what = piece ? (piece.type === pl.type ? '' : ' (pawn)') : ' (dropping in)';
     const cls = [pl.id === cur && !game.over ? 'current' : '', piece ? '' : 'down'].join(' ');
-    return `<tr class="${cls}"><td><span class="dot ${pl.id}"></span>${pl.name}${what}</td>` +
+    const who = role === 'solo' ? '' : `<span class="ctl">${controllers(pl.id).map(esc).join(', ') || 'nobody'}</span>`;
+    return `<tr class="${cls}"><td><span class="dot ${pl.id}"></span>${pl.name}${what}${who}</td>` +
       `<td>${s.captures}</td><td>${s.points}</td><td>${s.defends}</td><td>${s.lost}</td></tr>`;
   }).join('');
 
-  $('pass').disabled = busy || !canPass(game);
-  $('pass').classList.toggle('attention', idle && !moves.length);
+  $('pass').disabled = busy || waiting || !canPass(game) || !mayMove(cur);
+  $('pass').classList.toggle('attention', mine && !moves.length);
   $('pass').title = CONFIG.allowPass ? '' : 'Only available when your piece has no legal move';
-  $('undo').disabled = busy || !undoStack.length;
-  $('undo').textContent = undoStack.length ? `Undo (${undoStack.length})` : 'Undo';
+  $('undo').disabled = busy || waiting || !undoInfo.undo || !mayMove(undoInfo.undoColor);
+  $('undo').textContent = undoInfo.undo ? `Undo (${undoInfo.undo})` : 'Undo';
+  for (const id of ['newgame', 'restart-seed', 'seed']) {
+    $(id).disabled = (busy && id !== 'seed') || role === 'guest';
+    $(id).title = role === 'guest' ? 'Only the host can start a new game' : '';
+  }
+  renderNet();
 
   const enemies = game.pieces.filter((p) => isArmy(p.side)).length;
   $('spawninfo').textContent =
@@ -450,10 +504,177 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   $('log').innerHTML = game.log.slice(-80).reverse().map((l) => `<li>${l}</li>`).join('');
 }
 
-start(seedFromUrl());
+// ---------- network play ----------
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cleanName = (n) => (String(n || '').trim().slice(0, 20) || 'Player');
+const dlg = $('netdlg');
+let netStatus = '';
 
-// Console/testing hook: crossfire.game to inspect, crossfire.load(state) to set up a position.
+let toastTimer = 0;
+function toast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+function setStatus(text) { netStatus = text; renderNet(); }
+
+function inviteLink() {
+  const url = new URL(location.href);
+  url.searchParams.delete('seed');
+  url.searchParams.set('join', room);
+  return url.href;
+}
+
+function renderNet() {
+  const live = role !== 'solo';
+  $('netbtn').classList.toggle('live', live);
+  $('netbadge').textContent = role === 'host' ? `${room} · ${roster.length}` : role === 'guest' ? room : '';
+  $('net-idle').hidden = live || !!net;
+  $('net-live').hidden = !live;
+  $('netname').disabled = live || !!net;
+  $('net-status').textContent = netStatus;
+  if (!live) return;
+  $('net-room').textContent = room;
+  $('net-leave').textContent = role === 'host' ? 'Stop hosting' : 'Leave';
+  $('net-copy').hidden = $('net-link').hidden = role !== 'host';
+  if (role === 'host') $('net-link').value = inviteLink();
+  $('net-rosterhint').textContent = role === 'host'
+    ? 'Tick the colors each player may move. Several players can share a color.'
+    : 'The host chooses who moves which color.';
+  const body = $('net-roster');
+  const html = roster.map((p) => `<tr><td>${esc(p.name)}${p.host ? ' <small>(host)</small>' : ''}${p.id === myId() ? ' <small>(you)</small>' : ''}</td>` +
+    COLORS.map((c) => `<td><input type="checkbox" data-id="${esc(p.id)}" data-color="${c}" aria-label="${esc(p.name)} moves ${c}"` +
+      `${p.colors.includes(c) ? ' checked' : ''}${role === 'host' ? '' : ' disabled'}></td>`).join('') + '</tr>').join('');
+  if (body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
+}
+
+$('net-roster').addEventListener('change', (e) => {
+  const box = e.target;
+  if (role !== 'host' || !box.dataset.color) return;
+  const p = roster.find((q) => q.id === box.dataset.id);
+  if (!p) return;
+  p.colors = COLORS.filter((c) => (c === box.dataset.color ? box.checked : p.colors.includes(c)));
+  sendRoster();
+});
+
+function sendRoster() {
+  if (role === 'host') net.broadcast(rosterMessage(roster));
+  render();
+}
+
+function goSolo(text) {
+  if (net) net.close();
+  net = null;
+  if (role === 'guest') {
+    table = new Table(cloneGame(latest || game));
+    undoInfo = { ...table.info() };
+  }
+  role = 'solo';
+  roster = [];
+  room = '';
+  waiting = false;
+  setStatus(text || '');
+  render();
+}
+
+async function host() {
+  const name = cleanName($('netname').value);
+  localStorage.setItem('crossfire-name', name);
+  for (let tries = 0; tries < 3; tries++) {
+    room = randomRoom();
+    net = new Net();
+    setStatus('Opening a room…');
+    net.onJoin = (key, c) => {
+      roster.push({ id: key, name: cleanName(c.meta && c.meta.name), host: false, colors: [] });
+      net.sendTo(key, table.sync());
+      sendRoster();
+      toast(`${cleanName(c.meta && c.meta.name)} joined`);
+    };
+    net.onLeave = (key) => {
+      const p = roster.find((q) => q.id === key);
+      roster = roster.filter((q) => q.id !== key);
+      sendRoster();
+      if (p) toast(`${p.name} left`);
+    };
+    net.onClientData = (key, c, m) => {
+      if (!m || m.t !== 'req') return;
+      const res = table.apply(m.action, colorsOf(key));
+      if (res.error) net.sendTo(key, { t: 'nack', reason: res.error });
+      else publish(res);
+    };
+    try {
+      await net.host(room);
+      role = 'host';
+      roster = [{ id: 'host', name, host: true, colors: [...COLORS] }];
+      setStatus('');
+      render();
+      return;
+    } catch (e) {
+      net.close(); net = null;
+      if (e && e.type === 'unavailable-id') continue; // someone already has that code
+      setStatus('Could not open a room: ' + ((e && (e.type || e.message)) || e));
+      return;
+    }
+  }
+  setStatus('Could not find a free room code. Try again.');
+}
+
+async function join(code) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length < 3) { setStatus("Enter the host's room code"); return; }
+  const name = cleanName($('netname').value);
+  localStorage.setItem('crossfire-name', name);
+  room = code;
+  net = new Net();
+  setStatus(`Connecting to ${code}…`);
+  net.onHostData = (m) => {
+    if (!m || role === 'solo' && m.t !== 'sync' && m.t !== 'roster') return;
+    if (m.t === 'roster') { roster = m.players; render(); return; }
+    if (m.t === 'nack') { waiting = false; toast(m.reason); render(); return; }
+    if (['play', 'undo', 'reset', 'sync'].includes(m.t)) { waiting = false; show(m); }
+  };
+  net.onLost = () => { if (role === 'guest') goSolo('The host left. You are playing on your own from here.'); };
+  role = 'guest'; // messages may arrive as soon as the connection opens
+  try {
+    await net.join(code, { name });
+    setStatus('');
+    render();
+  } catch (e) {
+    role = 'solo';
+    if (net) net.close();
+    net = null; room = '';
+    setStatus('Could not join: ' + (e && e.type === 'peer-unavailable' ? 'no room with that code' : ((e && (e.type || e.message)) || e)));
+  }
+}
+
+$('netbtn').addEventListener('click', () => { renderNet(); dlg.showModal(); });
+$('net-host').addEventListener('click', () => { if (!net) host(); });
+$('net-join').addEventListener('click', () => { if (!net) join($('net-code').value); });
+$('net-code').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !net) join($('net-code').value); });
+$('net-leave').addEventListener('click', () => goSolo(role === 'host' ? 'Stopped hosting.' : 'Left the room.'));
+$('net-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(inviteLink()); toast('Invite link copied'); } catch { $('net-link').select(); }
+});
+$('netname').value = localStorage.getItem('crossfire-name') || '';
+
+// ---------- start ----------
+table = new Table(newGame(seedFromUrl()));
+show(table.sync());
+const joinCode = new URLSearchParams(location.search).get('join');
+if (joinCode) { $('net-code').value = joinCode.toUpperCase(); renderNet(); dlg.showModal(); }
+
+// Console/testing hook: crossfire.game to inspect, crossfire.load(state) to set up a position (solo or host).
 window.crossfire = {
   get game() { return game; },
-  load(state) { start(game.seed); Object.assign(game, state); undoStack = []; render(); },
+  get role() { return role; },
+  get busy() { return busy; },
+  load(state) {
+    if (role === 'guest') return;
+    const g = newGame(game.seed);
+    Object.assign(g, state);
+    publish(table.reset(g));
+  },
 };
