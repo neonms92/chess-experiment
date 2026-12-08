@@ -44,6 +44,13 @@ export const CONFIG = {
     black: { spawnFile: 7, dir: -1 },
   },
 
+  // Pawns (enemy and colored) may move two squares forward on their first move.
+  pawnDoubleStep: true,
+
+  // Once per game, on the king's turn, the red king may trade places with the blue rook
+  // (anywhere on the board, while blue is a rook). It uses the king's turn. Set to null to disable.
+  kingRookSwap: { king: 'red', rook: 'blue' },
+
   // What happens when an enemy pawn reaches the far edge: 'queen' | 'remove' | 'stay'.
   pawnPromotion: 'queen',
 

@@ -87,7 +87,12 @@ export function movesFor(p, grid) {
   if (p.type === 'P') {
     const { dx, dy } = pawnDir(p);
     const fx = p.x + dx, fy = p.y + dy;
-    if (inBounds(fx, fy) && !grid[fx][fy]) out.push({ x: fx, y: fy, capture: null });
+    if (inBounds(fx, fy) && !grid[fx][fy]) {
+      out.push({ x: fx, y: fy, capture: null });
+      // First move: up to two squares forward, if both are empty.
+      const fx2 = fx + dx, fy2 = fy + dy;
+      if (!p.moved && CONFIG.pawnDoubleStep && inBounds(fx2, fy2) && !grid[fx2][fy2]) out.push({ x: fx2, y: fy2, capture: null });
+    }
     for (const s of attackedSquares(p, grid)) {
       const t = grid[s.x][s.y];
       if (t && !friendly(p, t)) out.push({ x: s.x, y: s.y, capture: t });
@@ -113,7 +118,7 @@ export const isProtected = (target, grid, pieces) => defendersOf(target, grid, p
 export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
   const game = {
     seed, rng: seed, pieces: [], nextId: 1,
-    round: 1, turnIdx: 0, over: false, awaitingEnemy: false, overReason: '',
+    round: 1, turnIdx: 0, swapUsed: false, over: false, awaitingEnemy: false, overReason: '',
     stats: Object.fromEntries(PLAYER_ORDER.map((id) => [id, { captures: 0, points: 0, defends: 0, lost: 0 }])),
     log: [], events: [], dust: [], pendingRespawn: [],
   };
@@ -179,7 +184,13 @@ export function legalPlayerMoves(game) {
   }
   const p = playerPiece(game, id);
   if (!p) return [];
-  return movesFor(p, buildGrid(game.pieces));
+  const out = movesFor(p, buildGrid(game.pieces));
+  const sw = CONFIG.kingRookSwap;
+  if (sw && id === sw.king && !game.swapUsed) {
+    const rook = playerPiece(game, sw.rook);
+    if (rook && rook.type === 'R') out.push({ x: rook.x, y: rook.y, capture: null, swap: rook });
+  }
+  return out;
 }
 
 // Returns true if the move was made. After the last living player moves,
@@ -199,6 +210,18 @@ export function playerMove(game, x, y) {
   }
   const p = playerPiece(game, currentPlayer(game));
   if (!p) return false;
+  if (mv.swap) {
+    const r = mv.swap;
+    game.events.push({ t: 'swap', moves: [
+      { id: p.id, from: { x: p.x, y: p.y }, to: { x: r.x, y: r.y } },
+      { id: r.id, from: { x: r.x, y: r.y }, to: { x: p.x, y: p.y } }] });
+    [p.x, p.y, r.x, r.y] = [r.x, r.y, p.x, p.y];
+    p.moved = r.moved = true;
+    game.swapUsed = true;
+    log(game, `${cap(p.side)} ${pieceName(p.type)} and ${r.side} ${pieceName(r.type)} trade places (once per game)`);
+    advanceTurn(game);
+    return true;
+  }
   const ev = { t: 'move', id: p.id, side: p.side, from: { x: p.x, y: p.y }, to: { x, y } };
   game.events.push(ev);
   const st = game.stats[p.side];
@@ -218,6 +241,7 @@ export function playerMove(game, x, y) {
     log(game, `${cap(p.side)} ${pieceName(p.type)} to ${sqName(x, y)}`);
   }
   p.x = x; p.y = y;
+  p.moved = true;
   // A respawned colored pawn returns to its original piece on the top rank.
   if (p.type === 'P' && isColored(p.side) && p.y === N - 1) {
     p.type = playerConfig(p.side).type;
@@ -286,31 +310,26 @@ export function planArmyMoves(game, army) {
         wishes.push({ attacker: p, target: m.capture, defenders: defendersOf(m.capture, grid, game.pieces) });
       }
     }
-    if (caps.length) { plans.push({ piece: p, ...caps[0] }); continue; }
-
-    // 2) Otherwise advance. Pawns just push forward.
+    // 2) Rank quiet moves. Pawns push as far forward as they can; other pieces close in
+    //    on the nearest colored piece, drifting forward on ties. Every piece moves if it
+    //    can: the ranked list is kept so a blocked or cancelled move falls back to the next.
     const quiet = moves.filter((m) => !m.capture);
+    let ranked;
     if (p.type === 'P') {
-      if (quiet.length) plans.push({ piece: p, ...quiet[0] });
-      else {
-        // Blocked by a friendly piece: try anyway, so a column of pawns can advance together.
-        const { dx, dy } = pawnDir(p);
-        const fx = p.x + dx, fy = p.y + dy, ahead = inBounds(fx, fy) && grid[fx][fy];
-        if (ahead && ahead.side === p.side) plans.push({ piece: p, x: fx, y: fy, capture: null });
-      }
-      continue;
+      ranked = quiet.sort((a, b) => (Math.abs(b.x - p.x) + Math.abs(b.y - p.y)) - (Math.abs(a.x - p.x) + Math.abs(a.y - p.y)));
+    } else {
+      const dir = CONFIG.armies[p.side].dir;
+      const score = (x, y) => (colored.length ? 10 * Math.min(...colored.map((c) => Math.max(Math.abs(c.x - x), Math.abs(c.y - y)))) : 0) - (x - p.x) * dir;
+      ranked = quiet.map((m, i) => ({ m, s: score(m.x, m.y), i })).sort((a, b) => a.s - b.s || a.i - b.i).map((o) => o.m);
     }
-    // Other pieces close in on the nearest colored piece, drifting forward on ties.
-    if (!colored.length || !quiet.length) continue;
-    const dir = CONFIG.armies[p.side].dir;
-    const score = (x, y) => 10 * Math.min(...colored.map((c) => Math.max(Math.abs(c.x - x), Math.abs(c.y - y)))) - (x - p.x) * dir;
-    let best = null, bestScore = score(p.x, p.y);
-    // Must strictly improve on standing still; first-found wins ties (deterministic move order).
-    for (const m of quiet) {
-      const s = score(m.x, m.y);
-      if (s < bestScore) { best = m; bestScore = s; }
+    if (caps.length) { plans.push({ piece: p, ...caps[0], alts: ranked }); continue; }
+    if (ranked.length) { plans.push({ piece: p, ...ranked[0], alts: ranked.slice(1) }); continue; }
+    if (p.type === 'P') {
+      // Blocked by a friendly piece: try anyway, so a column of pawns can advance together.
+      const { dx, dy } = pawnDir(p);
+      const fx = p.x + dx, fy = p.y + dy, ahead = inBounds(fx, fy) && grid[fx][fy];
+      if (ahead && ahead.side === p.side) plans.push({ piece: p, x: fx, y: fy, capture: null, alts: [] });
     }
-    if (best) plans.push({ piece: p, ...best });
   }
   return { plans, wishes };
 }
@@ -327,7 +346,8 @@ function resolveArmy(game, plans) {
   const alive = (p) => game.pieces.includes(p);
   const occupant = (x, y) => game.pieces.find((q) => q.x === x && q.y === y);
   const pathClear = (p, x, y) => {
-    if (p.type === 'N' || p.type === 'P' || p.type === 'K') return true;
+    if (p.type === 'N' || p.type === 'K') return true;
+    if (p.type === 'P' && Math.abs(x - p.x) + Math.abs(y - p.y) < 2) return true;
     const dx = Math.sign(x - p.x), dy = Math.sign(y - p.y);
     for (let cx = p.x + dx, cy = p.y + dy; cx !== x || cy !== y; cx += dx, cy += dy) if (occupant(cx, cy)) return false;
     return true;
@@ -337,31 +357,46 @@ function resolveArmy(game, plans) {
     if (captured) ev.captured = snap(captured);
     game.events.push(ev);
     m.piece.x = m.x; m.piece.y = m.y;
+    m.piece.moved = true;
   };
 
   const caps = plans.filter((m) => m.capture).sort((a, b) =>
     captureScore(b) - captureScore(a) || valueOf(a.piece) - valueOf(b.piece) || a.piece.id - b.piece.id);
+  const fallback = []; // captures that fell through: these pieces still try a quiet move
   for (const m of caps) {
     if (game.over) return;
-    if (!alive(m.piece) || !alive(m.capture) || m.capture.x !== m.x || m.capture.y !== m.y) continue;
-    if (!pathClear(m.piece, m.x, m.y)) continue;
+    if (!alive(m.piece)) continue;
+    if (!alive(m.capture) || m.capture.x !== m.x || m.capture.y !== m.y || !pathClear(m.piece, m.x, m.y)) {
+      if (m.alts.length) fallback.push({ piece: m.piece, ...m.alts[0], capture: null, alts: m.alts.slice(1) });
+      continue;
+    }
     log(game, `${m.piece.side} ${pieceName(m.piece.type)} takes ${m.capture.side} ${pieceName(m.capture.type)} on ${sqName(m.x, m.y)}`);
     const c = m.capture;
     removePiece(game, c);
     go(m, c);
   }
 
-  let pending = plans.filter((m) => !m.capture).sort((a, b) => a.piece.id - b.piece.id);
-  let progress = true;
-  while (progress && pending.length) {
-    progress = false;
-    const rest = [];
-    for (const m of pending) {
-      if (!alive(m.piece)) continue;
-      if (!occupant(m.x, m.y) && pathClear(m.piece, m.x, m.y)) { go(m, null); progress = true; }
-      else rest.push(m);
+  let pending = [...plans.filter((m) => !m.capture), ...fallback].sort((a, b) => a.piece.id - b.piece.id);
+  const free = (m) => !occupant(m.x, m.y) && pathClear(m.piece, m.x, m.y);
+  for (;;) {
+    let progress = true;
+    while (progress && pending.length) {
+      progress = false;
+      const rest = [];
+      for (const m of pending) {
+        if (!alive(m.piece)) continue;
+        if (free(m)) { go(m, null); progress = true; } else rest.push(m);
+      }
+      pending = rest;
     }
-    pending = rest;
+    // Still stuck: fall back to each piece's next-best move that is open now.
+    let moved = false;
+    for (const m of pending) {
+      const alt = m.alts.find((a) => free({ piece: m.piece, ...a }));
+      if (alt) { go({ piece: m.piece, ...alt }, null); m.done = true; moved = true; }
+    }
+    pending = pending.filter((m) => !m.done);
+    if (!moved) break;
   }
 
   // Promotion at the far edge.

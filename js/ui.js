@@ -266,6 +266,8 @@ async function playEvents(events, moveMs) {
       await sleep(700);
     } else if (e.t === 'vanish') {
       dropPiece(e.id);
+    } else if (e.t === 'swap') {
+      await Promise.all(e.moves.map((m) => { const el = pieceEls.get(m.id); return el ? glide(el, m.from, m.to, moveMs, false) : null; }));
     } else if (e.t === 'drop') {
       const from = floaterEl && floaterEl.getBoundingClientRect();
       removeFloater();
@@ -364,6 +366,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     const mv = mine && moves.find((m) => m.x === x && m.y === y);
     el.classList.toggle('target', !!mv);
     el.classList.toggle('capture', !!(mv && mv.capture));
+    el.classList.toggle('swap', !!(mv && mv.swap));
     el.classList.toggle('active-piece', !!(idle && me && me.x === x && me.y === y));
     el.classList.toggle('threat', threatened.has(x + ',' + y));
     el.classList.toggle('lastmove', lastEnemySquares.has(x + ',' + y));

@@ -144,3 +144,7 @@ header .netbtn { grid-row: span 2; }
 .players .ctl { display: block; font-size: 0.75rem; color: var(--muted); margin-left: 16px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: #3a3e48; border: 1px solid #666; border-radius: 8px; padding: 8px 14px; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 20; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Once-per-game king/rook swap target. */
+.sq.target.swap::after { width: 86%; height: 86%; background: transparent; border: 4px dashed rgba(214, 58, 47, 0.85); }
+.sq.target.swap::before { content: '⇄'; position: absolute; top: 2px; right: 5px; font-size: 18px; font-weight: 700; color: #d63a2f; z-index: 4; pointer-events: none; }
