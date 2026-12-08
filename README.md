@@ -16,6 +16,24 @@ python3 -m http.server 8000   # then open http://localhost:8000
 
 Add `?seed=123` to the URL to replay a specific game.
 
+## Network play
+
+Click 📡 at any point in a game. **Host this game** gives a five-letter room code and an invite
+link; friends **Join** with the code and pick up the game as it stands. The host ticks which of the
+four colors each player may move (several players can share a color; the host starts with all four).
+
+It works the way [Arborism](https://github.com/neonms92/arborism)'s netplay does: PeerJS
+(`vendor/peerjs`, copied from Arborism) uses the free public PeerJS signaling server to introduce
+the browsers, then a WebRTC data channel carries the game directly between them. No game server.
+
+The host is authoritative (`js/netplay.js`). A guest sends a move, pass or undo request; the host
+checks it against the real game and the guest's colors, then sends every screen the resulting
+states and engine events, which each screen animates the same way. Only the host can start a new
+game. If the host leaves, guests keep playing on their own from that position.
+
+For testing: `?signal=127.0.0.1:9000` points at a local PeerServer (`npx peerjs --port 9000`), and
+`?ice=[...]` sets STUN/TURN servers.
+
 ## Rules (current prototype)
 
 - Turn order: red king, blue rook, yellow bishop, green knight. Each player moves their one piece

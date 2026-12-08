@@ -8,6 +8,7 @@
 </head>
 <body>
   <header>
+    <button id="netbtn" class="netbtn" title="Network play: host or join" aria-label="Network play"><span aria-hidden="true">📡</span><span id="netbadge" class="netbadge"></span></button>
     <h1>Crossfire</h1>
     <p class="tagline">Four colored pieces hold the center. White pours in from the left, black from the right. Survive.</p>
   </header>
@@ -66,12 +67,40 @@
           <li>A sweat drop means an enemy attacks that colored piece but a teammate guards it. Panic lines mean it is attacked and unguarded. A pulsing red king is in check.</li>
           <li>Undo goes back through every move made this round, until the enemies move.</li>
           <li>No check or checkmate rules. The colored pieces can't take each other.</li>
+          <li>📡 (top left) plays over the network at any point in a game: host to get a room code, or join with one. The host ticks which colors each player moves.</li>
         </ul>
       </details>
       <h2>Log</h2>
       <ol id="log" class="log" reversed></ol>
     </aside>
   </main>
+  <dialog id="netdlg" class="netdlg">
+    <form method="dialog" class="netclose"><button aria-label="Close">✕</button></form>
+    <h2>📡 Network play</h2>
+    <label class="netname">Your name <input id="netname" maxlength="20" placeholder="Player" autocomplete="nickname"></label>
+    <div id="net-idle">
+      <button id="net-host" class="big">Host this game</button>
+      <p class="hint">Friends join the game as it stands. You choose which colors each of them moves.</p>
+      <div class="joinrow">
+        <input id="net-code" placeholder="Room code" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        <button id="net-join">Join</button>
+      </div>
+      <p class="hint">Joining swaps your board for the host's game.</p>
+    </div>
+    <div id="net-live" hidden>
+      <div class="room">Room <strong id="net-room"></strong></div>
+      <div class="linkrow"><input id="net-link" readonly aria-label="Invite link"><button id="net-copy">Copy invite link</button></div>
+      <table class="roster">
+        <thead><tr><th>Player</th><th><span class="dot red" title="Red"></span></th><th><span class="dot blue" title="Blue"></span></th><th><span class="dot yellow" title="Yellow"></span></th><th><span class="dot green" title="Green"></span></th></tr></thead>
+        <tbody id="net-roster"></tbody>
+      </table>
+      <p id="net-rosterhint" class="hint"></p>
+      <button id="net-leave">Leave</button>
+    </div>
+    <p id="net-status" class="netstatus" role="status"></p>
+  </dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="vendor/peerjs/peerjs.min.js"></script>
   <script type="module" src="js/ui.js"></script>
 </body>
 </html>
