@@ -26,6 +26,7 @@ const piecesEl = $('pieces');
 const dustEl = $('dust');
 const arrowsEl = $('arrows');
 const fxEl = $('fx');
+const linesEl = $('lines');
 
 let game;            // what this screen shows (a copy; never the table's own object)
 let table;           // solo and host: the authoritative game. Guests have none.
@@ -419,7 +420,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
       fxEl.appendChild(g);
     }
     for (const t of guarded) {
-      const x = t.x + 0.8, y = 7 - t.y + 0.08, w = 0.13, h = 0.3;
+      const x = t.x + 0.2, y = 7 - t.y + 0.08, w = 0.13, h = 0.3;
       const g = document.createElementNS(SVGNS, 'g');
       g.setAttribute('class', 'sweat');
       g.innerHTML = `<path d="M${x},${y} C${x + w},${y + h * 0.55} ${x + w},${y + h} ${x},${y + h} C${x - w},${y + h} ${x - w},${y + h * 0.55} ${x},${y} Z" fill="#8fd3ff" stroke="#1f5f94" stroke-width="0.02"/>` +
@@ -429,16 +430,26 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   }
 
   arrowsEl.innerHTML = '';
-  // Defense lines: from each defender to the threatened teammate it protects, in the defender's color.
+  linesEl.innerHTML = '';
+  // Defense lines: from each defender to the threatened teammate it protects, in the defender's
+  // color, drawn under the pieces. When two pieces guard each other, each line shifts to its own
+  // side so both stay visible.
   if (idle && $('defense').checked) {
-    for (const { defender: d, target: t } of links.filter((l) => showFx(l.target))) {
-      const x1 = d.x + 0.5, y1 = 7 - d.y + 0.5, x2 = t.x + 0.5, y2 = 7 - t.y + 0.5;
+    const shown = links.filter((l) => showFx(l.target));
+    const key = (a, b) => a.id + '>' + b.id;
+    const have = new Set(shown.map((l) => key(l.defender, l.target)));
+    for (const { defender: d, target: t } of shown) {
+      let x1 = d.x + 0.5, y1 = 7 - d.y + 0.5, x2 = t.x + 0.5, y2 = 7 - t.y + 0.5;
       const len = Math.hypot(x2 - x1, y2 - y1), k = 0.28 / len;
+      if (have.has(key(t, d))) {
+        const off = 0.045, nx = -(y2 - y1) / len * off, ny = (x2 - x1) / len * off;
+        x1 += nx; y1 += ny; x2 += nx; y2 += ny;
+      }
       const line = document.createElementNS(SVGNS, 'line');
       line.setAttribute('x1', x1 + (x2 - x1) * k); line.setAttribute('y1', y1 + (y2 - y1) * k);
       line.setAttribute('x2', x2 - (x2 - x1) * k); line.setAttribute('y2', y2 - (y2 - y1) * k);
       line.setAttribute('class', `defense ${d.side}`);
-      arrowsEl.appendChild(line);
+      linesEl.appendChild(line);
     }
   }
 
