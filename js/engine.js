@@ -201,10 +201,13 @@ export function playerMove(game, x, y) {
   game.events = [];
   if (mv.drop) {
     const side = currentPlayer(game);
+    const pend = game.pendingRespawn.find((r) => r.side === side);
     game.pendingRespawn = game.pendingRespawn.filter((r) => r.side !== side);
     const np = addPiece(game, side, 'P', x, 0);
+    // A queen power-up shared while waiting: drop in as a queen with the full count of turns.
+    if (pend && pend.queenTurns) { np.baseType = 'P'; np.type = 'Q'; np.queenTurns = pend.queenTurns; }
     game.events.push({ t: 'drop', piece: snap(np) });
-    log(game, `${cap(side)} drops back in as a pawn on ${sqName(x, 0)}`);
+    log(game, `${cap(side)} drops back in as a ${pieceName(np.type)} on ${sqName(x, 0)}`);
     advanceTurn(game);
     return true;
   }
@@ -258,7 +261,15 @@ export function playerMove(game, x, y) {
   const qp = CONFIG.queenPowerUp;
   if (qp && tookQueen) {
     const who = p.side === qp.sharer ? PLAYER_ORDER.filter((id) => id !== qp.sharer) : [p.side];
-    for (const id of who) { const q = playerPiece(game, id); if (q) powerUp(game, q); }
+    for (const id of who) {
+      const q = playerPiece(game, id);
+      if (q) powerUp(game, q);
+      else {
+        // A teammate still waiting to drop in gets the power-up too, and drops in as a queen.
+        const r = game.pendingRespawn.find((w) => w.side === id);
+        if (r) { r.queenTurns = qp.turns; log(game, `${cap(id)} will drop in as a queen for ${qp.turns} turns`); }
+      }
+    }
   } else if (hadPower) tickPower(game, p);
   advanceTurn(game);
   return true;

@@ -310,6 +310,23 @@ test('red capturing a queen powers up the other three players', () => {
   assert.equal(g.pieces.find((p) => p.side === 'red').type, 'K');
 });
 
+test('red capturing a queen also powers up a player waiting to drop in', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 4, y: 4 },
+    { side: 'yellow', type: 'B', x: 7, y: 7 },
+    { side: 'green', type: 'N', x: 0, y: 7 },
+    { side: 'black', type: 'Q', x: 5, y: 5 },
+  ]);
+  g.pendingRespawn = [{ side: 'blue' }];
+  g.turnIdx = 0;
+  assert.ok(playerMove(g, 5, 5));
+  assert.equal(currentPlayer(g), 'blue');
+  assert.ok(legalPlayerMoves(g).every((m) => m.drop && m.y === 0));
+  assert.ok(playerMove(g, 2, 0));
+  const blue = g.pieces.find((p) => p.side === 'blue');
+  assert.deepEqual([blue.type, blue.baseType, blue.queenTurns, blue.y], ['Q', 'P', 2, 0]);
+});
+
 test('no king-rook swap while blue is a powered-up queen; powered pawns revert to pawns', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 4, y: 3 },

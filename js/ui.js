@@ -224,12 +224,15 @@ function syncDust() {
 let floaterEl = null;
 function removeFloater() { if (floaterEl) { floaterEl.remove(); floaterEl = null; } }
 function showFloater(side) {
-  if (floaterEl && floaterEl.dataset.side === side) return;
+  const r = game.pendingRespawn.find((w) => w.side === side);
+  const type = r && r.queenTurns ? 'Q' : 'P';
+  if (floaterEl && floaterEl.dataset.side === side && floaterEl.dataset.type === type) return;
   removeFloater();
   floaterEl = document.createElement('div');
   floaterEl.className = 'floater';
   floaterEl.dataset.side = side;
-  floaterEl.innerHTML = `<span class="piece colored ${side}">${GLYPH.P}${VS15}</span>`;
+  floaterEl.dataset.type = type;
+  floaterEl.innerHTML = `<span class="piece colored ${side}">${GLYPH[type]}${VS15}</span>`;
   piecesEl.appendChild(floaterEl);
 }
 
@@ -354,6 +357,10 @@ function syncBackGuard() {
     history.pushState({ crossfireUndo: true }, '', location.href);
   }
 }
+// Ask before leaving (closing, reloading or Back past the first move) while a game is under way.
+window.addEventListener('beforeunload', (e) => {
+  if (game && !game.over && (game.round > 1 || game.turnIdx > 0)) { e.preventDefault(); e.returnValue = ''; }
+});
 window.addEventListener('popstate', () => {
   if (busy || waiting) { history.pushState({ crossfireUndo: true }, '', location.href); return; }
   if (canUndoHere()) act({ t: 'undo' });
