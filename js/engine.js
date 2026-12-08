@@ -672,6 +672,13 @@ export function spawnPhase(game) {
       const p = spawnOne(game, army, pickType(game, game.round, army));
       if (p) log(game, `${army} ${pieceName(p.type)} enters on ${sqName(p.x, p.y)}`);
     }
+    // The separate pawn roll: no weights and no cap.
+    const pr = game.round * (CONFIG.spawn.pawnRatePerRound || 0);
+    const pawns = Math.floor(pr) + (nextRandom(game) < pr % 1 ? 1 : 0);
+    for (let i = 0; i < pawns; i++) {
+      const p = spawnOne(game, army, 'P');
+      if (p) log(game, `${army} pawn enters on ${sqName(p.x, p.y)}`);
+    }
   }
 }
 

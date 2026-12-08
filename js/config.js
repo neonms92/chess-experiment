@@ -66,12 +66,15 @@ export const CONFIG = {
 
   spawn: {
     // Pieces placed per army before round 1.
-    initialPawns: 2,
+    initialPawns: 3,
     // Expected spawns per army per round = base + growth * round, capped.
     // The fractional part is the chance of one extra spawn.
     rateBase: 0.35,
     rateGrowth: 0.04,
     rateMax: 3,
+    // Extra pawns per army per round, rolled separately and uncapped: round × pawnRatePerRound.
+    // Round 1 = 1% chance, round 100 = one sure pawn, round 115 = one plus a 15% chance of a second.
+    pawnRatePerRound: 0.01,
     // Relative odds of each piece type, as a function of the round number.
     // A type with weight <= 0 can't spawn yet. Higher pieces ramp up over time,
     // so the average spawned value climbs.
@@ -81,7 +84,7 @@ export const CONFIG = {
       B: (r) => (r >= 6 ? (r - 5) * 0.6 : 0),
       R: (r) => (r >= 10 ? (r - 9) * 0.4 : 0),
       Q: (r) => (r >= 18 ? (r - 17) * 0.25 : 0),
-      K: (r) => (r >= 15 ? 0.5 : 0),
+      K: (r) => (r >= 25 ? (r - 24) * 0.5 : 0),
     },
     // At most this many kings per army on the board at once.
     maxKingsPerArmy: 1,

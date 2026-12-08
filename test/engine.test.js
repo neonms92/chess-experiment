@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  newGame, playerMove, passTurn, runEnemyTurn, planArmyMoves, enemyPhase, legalPlayerMoves, currentPlayer,
+  newGame, playerMove, passTurn, runEnemyTurn, planArmyMoves, enemyPhase, legalPlayerMoves, currentPlayer, spawnPhase,
   previewEnemyMoves, defenseLinks, coloredThreats,
 } from '../js/engine.js';
 
@@ -18,8 +18,8 @@ test('starting position and turn order', () => {
   const g = newGame(42);
   const colored = g.pieces.filter((p) => !['white', 'black'].includes(p.side));
   assert.equal(colored.length, 4);
-  assert.equal(g.pieces.filter((p) => p.side === 'white' && p.x === 0).length, 2);
-  assert.equal(g.pieces.filter((p) => p.side === 'black' && p.x === 7).length, 2);
+  assert.equal(g.pieces.filter((p) => p.side === 'white' && p.x === 0).length, 3);
+  assert.equal(g.pieces.filter((p) => p.side === 'black' && p.x === 7).length, 3);
   const order = [];
   for (let i = 0; i < 4; i++) { order.push(currentPlayer(g)); passTurn(g, true); }
   assert.deepEqual(order, ['red', 'blue', 'yellow', 'green']);
@@ -27,6 +27,13 @@ test('starting position and turn order', () => {
   runEnemyTurn(g);
   assert.equal(g.round, 2);
   assert.equal(currentPlayer(g), 'red');
+});
+
+test('the extra pawn roll is uncapped: round 250 always brings at least two more pawns per army', () => {
+  const g = emptyGame([{ side: 'red', type: 'K', x: 4, y: 4 }]);
+  g.round = 250;
+  spawnPhase(g);
+  for (const army of ['white', 'black']) assert.ok(g.pieces.filter((p) => p.side === army && p.type === 'P').length >= 2);
 });
 
 test('white pawn moves right, black pawn moves left, two squares on their first move', () => {

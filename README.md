@@ -46,7 +46,7 @@ For testing: `?signal=127.0.0.1:9000` points at a local PeerServer (`npx peerjs 
   Enemy pawns that cross the board become queens.
 - The game ends when the red king is captured. Another captured player returns as a pawn of their
   color on rank 1 and becomes their original piece again on reaching rank 8.
-- From round 15 the armies can bring a king. A player who takes an army's king takes that whole army.
+- From round 25 the armies can bring a king, more often as the game goes on. A player who takes an army's king takes that whole army.
 - Stats per player: captures, points, defends (each time an enemy moves wishing it could have taken
   a piece this player was guarding), and times lost.
 - Undo goes back through every move of the current round, until the enemies move.
