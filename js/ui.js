@@ -23,6 +23,7 @@ const boardEl = $('board');
 const piecesEl = $('pieces');
 const dustEl = $('dust');
 const arrowsEl = $('arrows');
+const fxEl = $('fx');
 
 let game;
 let undoStack = [];
@@ -81,6 +82,7 @@ function setGlyph(el, p) {
   const cls = isColored(p.side) ? `colored ${p.side}` : p.side;
   el.innerHTML = `<span class="piece ${cls}" title="${p.side} ${p.type}">${GLYPH[p.type]}${VS15}</span>`;
   el.dataset.type = p.type;
+  el.dataset.side = p.side;
 }
 
 function pieceEl(p) {
@@ -92,7 +94,7 @@ function pieceEl(p) {
     pieceEls.set(p.id, el);
     place(el, p.x, p.y);
   }
-  if (el.dataset.type !== p.type) setGlyph(el, p);
+  if (el.dataset.type !== p.type || el.dataset.side !== p.side) setGlyph(el, p);
   return el;
 }
 
@@ -300,9 +302,40 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     syncDust();
   }
 
+  // Panic lines for colored pieces that can be taken; a sweat drop for guarded ones under threat.
+  fxEl.innerHTML = '';
+  const links = idle ? defenseLinks(game) : [];
+  if (idle) {
+    for (const th of threats.values()) {
+      if (!th.danger) continue;
+      const cx = th.piece.x + 0.5, cy = 7 - th.piece.y + 0.5;
+      const g = document.createElementNS(SVGNS, 'g');
+      g.setAttribute('class', 'panic');
+      // Top fifth of a circle around the piece: 72 degrees centred straight up.
+      for (let i = 0; i < 5; i++) {
+        const ang = (-126 + i * 18) * Math.PI / 180;
+        const line = document.createElementNS(SVGNS, 'line');
+        line.setAttribute('x1', cx + Math.cos(ang) * 0.44); line.setAttribute('y1', cy + Math.sin(ang) * 0.44);
+        line.setAttribute('x2', cx + Math.cos(ang) * 0.64); line.setAttribute('y2', cy + Math.sin(ang) * 0.64);
+        line.style.animationDelay = `${(i % 2) * 0.12 + i * 0.03}s`;
+        g.appendChild(line);
+      }
+      fxEl.appendChild(g);
+    }
+    for (const t of new Set(links.map((l) => l.target))) {
+      const x = t.x + 0.8, y = 7 - t.y + 0.08, w = 0.13, h = 0.3;
+      const g = document.createElementNS(SVGNS, 'g');
+      g.setAttribute('class', 'sweat');
+      g.innerHTML = `<path d="M${x},${y} C${x + w},${y + h * 0.55} ${x + w},${y + h} ${x},${y + h} C${x - w},${y + h} ${x - w},${y + h * 0.55} ${x},${y} Z" fill="#8fd3ff" stroke="#1f5f94" stroke-width="0.02"/>` +
+        `<ellipse cx="${x - 0.035}" cy="${y + h * 0.68}" rx="0.022" ry="0.045" fill="#fff" opacity="0.9"/>`;
+      fxEl.appendChild(g);
+    }
+  }
+
+  arrowsEl.innerHTML = '';
   // Defense lines: from each defender to the threatened teammate it protects, in the defender's color.
   if (idle && $('defense').checked) {
-    for (const { defender: d, target: t } of defenseLinks(game)) {
+    for (const { defender: d, target: t } of links) {
       const x1 = d.x + 0.5, y1 = 7 - d.y + 0.5, x2 = t.x + 0.5, y2 = 7 - t.y + 0.5;
       const len = Math.hypot(x2 - x1, y2 - y1), k = 0.28 / len;
       const line = document.createElementNS(SVGNS, 'line');
@@ -314,7 +347,6 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   }
 
   // Enemy intent arrows: the moves white and then black would make if the board stayed as it is now.
-  arrowsEl.innerHTML = '';
   if ($('intent').checked && idle && !hideArrows) {
     for (const m of previewEnemyMoves(game)) {
       const x1 = m.from.x + 0.5, y1 = 7 - m.from.y + 0.5, x2 = m.to.x + 0.5, y2 = 7 - m.to.y + 0.5;
@@ -373,3 +405,9 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
 }
 
 start(seedFromUrl());
+
+// Console/testing hook: crossfire.game to inspect, crossfire.load(state) to set up a position.
+window.crossfire = {
+  get game() { return game; },
+  load(state) { start(game.seed); Object.assign(game, state); undoStack = []; render(); },
+};

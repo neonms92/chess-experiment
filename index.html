@@ -14,15 +14,18 @@
   <main>
     <section class="board-wrap">
       <div id="board" class="board" aria-label="Chess board"></div>
-      <svg id="dust" class="layer" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <div id="pieces" class="layer pieces"></div>
-      <svg id="overlay" class="layer overlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <marker id="head-white" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="#f4f1e8" stroke="#333" stroke-width="0.4"/></marker>
-          <marker id="head-black" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="#222"/></marker>
-        </defs>
-        <g id="arrows"></g>
-      </svg>
+      <div class="layers">
+        <svg id="dust" class="layer" width="100%" height="100%" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div id="pieces" class="layer pieces"></div>
+        <svg id="overlay" class="layer overlay" width="100%" height="100%" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <marker id="head-white" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="#f4f1e8" stroke="#333" stroke-width="0.4"/></marker>
+            <marker id="head-black" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="#222"/></marker>
+          </defs>
+          <g id="fx"></g>
+          <g id="arrows"></g>
+        </svg>
+      </div>
       <div id="banner" class="banner hidden"></div>
     </section>
     <aside class="panel">
@@ -61,7 +64,7 @@
           <li>If the red king is captured, the game ends. Another captured player comes back as a pawn on the bottom rank, and becomes their old piece again on reaching the top.</li>
           <li>Enemy pawns that cross the board become queens. Later on, the armies bring kings: take one and its whole army falls to you.</li>
           <li>Colored lines show who is guarding a threatened teammate. Every time an enemy moves wishing it could have taken a guarded piece, each guard earns a defense point.</li>
-          <li>A yellow ring means an enemy attacks that colored piece but a teammate guards it. A red ring means it can be taken. A pulsing red king is in check.</li>
+          <li>A yellow ring and a sweat drop mean an enemy attacks that colored piece but a teammate guards it. A red ring and panic lines mean it can be taken. A pulsing red king is in check.</li>
           <li>Undo goes back through every move made this round, until the enemies move.</li>
           <li>No check or checkmate rules. The colored pieces can't take each other.</li>
         </ul>
