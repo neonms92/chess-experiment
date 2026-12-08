@@ -53,7 +53,7 @@ export const CONFIG = {
   pawnDoubleStep: true,
 
   // Once per game, on the king's turn, the red king may trade places with the blue rook
-  // (anywhere on the board, while blue is a rook). It uses the king's turn. Set to null to disable.
+  // (anywhere on the board, only while blue is a rook: not as a pawn or a powered-up queen). It uses the king's turn. Set to null to disable.
   kingRookSwap: { king: 'red', rook: 'blue' },
 
   // What happens when an enemy pawn reaches the far edge: 'queen' | 'remove' | 'stay'.

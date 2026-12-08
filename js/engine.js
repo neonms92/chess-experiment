@@ -188,7 +188,7 @@ export function legalPlayerMoves(game) {
   const sw = CONFIG.kingRookSwap;
   if (sw && id === sw.king && !game.swapUsed) {
     const rook = playerPiece(game, sw.rook);
-    if (rook && (rook.baseType || rook.type) === 'R') out.push({ x: rook.x, y: rook.y, capture: null, swap: rook });
+    if (rook && rook.type === 'R') out.push({ x: rook.x, y: rook.y, capture: null, swap: rook });
   }
   return out;
 }
