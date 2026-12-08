@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
 import {
   newGame, legalPlayerMoves, playerMove, passTurn, runEnemyTurn, previewEnemyMoves,
-  currentPlayer, playerPiece, canPass, defenseLinks, coloredThreats, buildGrid, attackedSquares, isArmy, isColored,
+  currentPlayer, playerPiece, canPass, defenseLinks, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
   spawnRate, averageSpawnValue, cloneGame, sqName,
 } from './engine.js';
 
@@ -284,8 +284,6 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
     const el = sqEl(x, y);
     const th = threatAt.get(x + ',' + y);
-    el.classList.toggle('threatened', !!th && !th.danger);
-    el.classList.toggle('danger', !!th && th.danger);
     el.classList.toggle('check', !!(th && losing && th.piece.id === losing.id));
     const mv = idle && moves.find((m) => m.x === x && m.y === y);
     el.classList.toggle('target', !!mv);
@@ -306,8 +304,10 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   fxEl.innerHTML = '';
   const links = idle ? defenseLinks(game) : [];
   if (idle) {
+    // Threatened pieces with a guard sweat; unguarded ones panic.
+    const guarded = new Set([...threats.values()].filter((th) => isProtected(th.piece, grid, game.pieces)).map((th) => th.piece));
     for (const th of threats.values()) {
-      if (!th.danger) continue;
+      if (guarded.has(th.piece)) continue;
       const cx = th.piece.x + 0.5, cy = 7 - th.piece.y + 0.5;
       const g = document.createElementNS(SVGNS, 'g');
       g.setAttribute('class', 'panic');
@@ -322,7 +322,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
       }
       fxEl.appendChild(g);
     }
-    for (const t of new Set(links.map((l) => l.target))) {
+    for (const t of guarded) {
       const x = t.x + 0.8, y = 7 - t.y + 0.08, w = 0.13, h = 0.3;
       const g = document.createElementNS(SVGNS, 'g');
       g.setAttribute('class', 'sweat');
