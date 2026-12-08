@@ -2,7 +2,7 @@
 import { CONFIG, PLAYER_ORDER } from './config.js';
 
 const N = CONFIG.boardSize;
-export const ARMIES = ['white', 'black'];
+export const ARMIES = CONFIG.armyOrder;
 
 // ---------- helpers ----------
 export const isArmy = (side) => side === 'white' || side === 'black';
@@ -14,6 +14,10 @@ export function parseSq(s) {
   return { x: s.charCodeAt(0) - 97, y: parseInt(s.slice(1), 10) - 1 };
 }
 export const valueOf = (p) => CONFIG.values[p.type];
+export const pieceName = (t) => ({ P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' })[t];
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const snap = (p) => ({ id: p.id, side: p.side, type: p.type, x: p.x, y: p.y });
+const playerConfig = (id) => CONFIG.players.find((p) => p.id === id);
 
 // Seeded RNG (mulberry32). State lives in the game object so undo/replay is deterministic.
 export function nextRandom(game) {
@@ -34,6 +38,11 @@ export function buildGrid(pieces) {
 export function friendly(a, b) {
   if (isColored(a.side)) return isColored(b.side);
   return a.side === b.side;
+}
+
+// Army pawns march sideways across the board; colored pawns march up it.
+export function pawnDir(p) {
+  return isArmy(p.side) ? { dx: CONFIG.armies[p.side].dir, dy: 0 } : { dx: 0, dy: 1 };
 }
 
 const ORTHO = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -62,8 +71,11 @@ export function attackedSquares(p, grid) {
     case 'Q': return slideTargets(p, grid, [...ORTHO, ...DIAG], N);
     case 'K': return slideTargets(p, grid, [...ORTHO, ...DIAG], 1);
     case 'P': {
-      const dir = CONFIG.armies[p.side].dir;
-      return [{ x: p.x + dir, y: p.y + 1 }, { x: p.x + dir, y: p.y - 1 }].filter((s) => inBounds(s.x, s.y));
+      const { dx, dy } = pawnDir(p);
+      // Diagonally forward: step forward, then one square either side.
+      const sides = dx ? [{ x: p.x + dx, y: p.y + 1 }, { x: p.x + dx, y: p.y - 1 }]
+        : [{ x: p.x + 1, y: p.y + dy }, { x: p.x - 1, y: p.y + dy }];
+      return sides.filter((s) => inBounds(s.x, s.y));
     }
   }
   return [];
@@ -73,9 +85,9 @@ export function attackedSquares(p, grid) {
 export function movesFor(p, grid) {
   const out = [];
   if (p.type === 'P') {
-    const dir = CONFIG.armies[p.side].dir;
-    const fx = p.x + dir;
-    if (inBounds(fx, p.y) && !grid[fx][p.y]) out.push({ x: fx, y: p.y, capture: null });
+    const { dx, dy } = pawnDir(p);
+    const fx = p.x + dx, fy = p.y + dy;
+    if (inBounds(fx, fy) && !grid[fx][fy]) out.push({ x: fx, y: fy, capture: null });
     for (const s of attackedSquares(p, grid)) {
       const t = grid[s.x][s.y];
       if (t && !friendly(p, t)) out.push({ x: s.x, y: s.y, capture: t });
@@ -90,21 +102,20 @@ export function movesFor(p, grid) {
   return out;
 }
 
-// A colored piece is "protected" if another colored piece attacks its square.
-export function isProtected(target, grid, pieces) {
-  for (const q of pieces) {
-    if (q === target || !isColored(q.side)) continue;
-    if (attackedSquares(q, grid).some((s) => s.x === target.x && s.y === target.y)) return true;
-  }
-  return false;
+// Colored pieces (other than target) that attack the target's square.
+export function defendersOf(target, grid, pieces) {
+  return pieces.filter((q) => q !== target && isColored(q.side)
+    && attackedSquares(q, grid).some((s) => s.x === target.x && s.y === target.y));
 }
+export const isProtected = (target, grid, pieces) => defendersOf(target, grid, pieces).length > 0;
 
 // ---------- game setup ----------
 export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
   const game = {
     seed, rng: seed, pieces: [], nextId: 1,
     round: 1, turnIdx: 0, over: false, awaitingEnemy: false, overReason: '',
-    captures: { players: 0, points: 0 }, log: [], lastEnemyMoves: [], lastSpawns: [],
+    stats: Object.fromEntries(PLAYER_ORDER.map((id) => [id, { captures: 0, points: 0, defends: 0, lost: 0 }])),
+    log: [], events: [], dust: [], pendingRespawn: [],
   };
   for (const pl of CONFIG.players) {
     const { x, y } = parseSq(pl.start);
@@ -113,6 +124,7 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
   for (const army of ARMIES) {
     for (let i = 0; i < CONFIG.spawn.initialPawns; i++) spawnOne(game, army, 'P');
   }
+  game.events = [];
   game.turnIdx = firstAliveFrom(game, 0);
   return game;
 }
@@ -133,21 +145,23 @@ function firstAliveFrom(game, idx) {
 
 function log(game, msg) { game.log.push(`R${game.round}: ${msg}`); }
 
+// Take a piece off the board, leaving dust behind.
 function removePiece(game, p) {
   game.pieces = game.pieces.filter((q) => q !== p);
-  if (isColored(p.side)) {
-    if (CONFIG.losingPieces.includes(p.side)) {
-      game.over = true;
-      game.overReason = `${cap(p.side)}'s ${pieceName(p.type)} was captured.`;
-    } else if (!game.pieces.some((q) => isColored(q.side))) {
-      game.over = true;
-      game.overReason = 'Every colored piece was captured.';
-    }
+  game.dust.push({ x: p.x, y: p.y, side: p.side, seed: p.id * 7919 });
+  if (game.dust.length > CONFIG.animation.maxDustMarks) game.dust.shift();
+  if (!isColored(p.side)) return;
+  game.stats[p.side].lost++;
+  if (CONFIG.losingPieces.includes(p.side)) {
+    game.over = true;
+    game.overReason = `${cap(p.side)}'s ${pieceName(p.type)} was captured.`;
+  } else if (CONFIG.respawnAsPawn) {
+    game.pendingRespawn.push({ side: p.side, x: p.x });
+  } else if (!game.pieces.some((q) => isColored(q.side))) {
+    game.over = true;
+    game.overReason = 'Every colored piece was captured.';
   }
 }
-
-export const pieceName = (t) => ({ P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' })[t];
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 // ---------- player turn ----------
 export function legalPlayerMoves(game) {
@@ -157,21 +171,38 @@ export function legalPlayerMoves(game) {
   return movesFor(p, buildGrid(game.pieces));
 }
 
-// Returns true if the move was made. After the last living player moves, the
-// enemy phase and spawning run automatically.
+// Returns true if the move was made. After the last living player moves,
+// game.awaitingEnemy is set and the caller runs runEnemyTurn.
 export function playerMove(game, x, y) {
   const p = playerPiece(game, currentPlayer(game));
   const mv = legalPlayerMoves(game).find((m) => m.x === x && m.y === y);
   if (!p || !mv) return false;
+  game.events = [];
+  const ev = { t: 'move', id: p.id, side: p.side, from: { x: p.x, y: p.y }, to: { x, y } };
+  game.events.push(ev);
+  const st = game.stats[p.side];
   if (mv.capture) {
-    removePiece(game, mv.capture);
-    game.captures.players++;
-    game.captures.points += valueOf(mv.capture);
-    log(game, `${cap(p.side)} ${pieceName(p.type)} takes ${mv.capture.side} ${pieceName(mv.capture.type)} on ${sqName(x, y)}`);
+    const c = mv.capture;
+    ev.captured = snap(c);
+    removePiece(game, c);
+    st.captures++; st.points += valueOf(c);
+    log(game, `${cap(p.side)} ${pieceName(p.type)} takes ${c.side} ${pieceName(c.type)} on ${sqName(x, y)}`);
+    if (c.type === 'K' && isArmy(c.side) && CONFIG.kingCaptureWipesArmy) {
+      const rest = game.pieces.filter((q) => q.side === c.side);
+      for (const q of rest) { removePiece(game, q); st.captures++; st.points += valueOf(q); }
+      game.events.push({ t: 'wipe', by: p.side, army: c.side, pieces: rest.map(snap) });
+      log(game, `${cap(p.side)} topples the ${c.side} king: all ${rest.length} other ${c.side} pieces fall!`);
+    }
   } else {
     log(game, `${cap(p.side)} ${pieceName(p.type)} to ${sqName(x, y)}`);
   }
   p.x = x; p.y = y;
+  // A respawned colored pawn returns to its original piece on the top rank.
+  if (p.type === 'P' && isColored(p.side) && p.y === N - 1) {
+    p.type = playerConfig(p.side).type;
+    game.events.push({ t: 'promote', id: p.id, side: p.side, type: p.type });
+    log(game, `${cap(p.side)} pawn becomes a ${pieceName(p.type)} again`);
+  }
   advanceTurn(game);
   return true;
 }
@@ -181,6 +212,7 @@ export const canPass = (game) => !game.over && !game.awaitingEnemy && (CONFIG.al
 export function passTurn(game, force = false) {
   if (!force && !canPass(game)) return;
   if (game.over || game.awaitingEnemy) return;
+  game.events = [];
   log(game, `${cap(currentPlayer(game))} passes`);
   advanceTurn(game);
 }
@@ -192,10 +224,11 @@ function advanceTurn(game) {
   game.awaitingEnemy = true; // UI (or test) calls runEnemyTurn next, so the player's move can be shown first.
 }
 
-// White and black move simultaneously, then new pieces spawn and a new round begins.
+// White moves, then black, then pieces spawn and a new round begins.
 export function runEnemyTurn(game) {
   if (!game.awaitingEnemy || game.over) return;
   game.awaitingEnemy = false;
+  game.events = [];
   enemyPhase(game);
   if (game.over) return;
   spawnPhase(game);
@@ -204,23 +237,35 @@ export function runEnemyTurn(game) {
 }
 
 // ---------- enemy AI ----------
-// Each enemy piece picks one move from the same snapshot of the board.
-export function planEnemyMoves(game) {
+function captureScore(m) {
+  return valueOf(m.capture) * 2 + (CONFIG.preferColoredOnTie && isColored(m.capture.side) ? 1 : 0);
+}
+
+// Every piece of one army picks a move from the same snapshot of the board.
+export function planArmyMoves(game, army) {
   const grid = buildGrid(game.pieces);
   const colored = game.pieces.filter((p) => isColored(p.side));
-  const plans = [];
+  const plans = [], wishes = [];
   for (const p of game.pieces) {
-    if (!isArmy(p.side)) continue;
+    if (p.side !== army) continue;
     const moves = movesFor(p, grid);
+    const ignores = CONFIG.ignoresProtection.includes(p.type);
 
-    // 1) Greedy capture: opposite army always; colored only if unprotected.
-    const caps = moves.filter((m) => m.capture && (isArmy(m.capture.side) || !isProtected(m.capture, grid, game.pieces)
-      || (CONFIG.enemyTakesProtected === 'favorable' && valueOf(p) < valueOf(m.capture))));
-    if (caps.length) {
-      caps.sort((a, b) => captureScore(b) - captureScore(a) || a.capture.id - b.capture.id);
-      plans.push({ piece: p, ...caps[0] });
-      continue;
+    // 1) Greedy capture: opposite army always; colored only if undefended (or this piece ignores that).
+    const caps = [], blocked = [];
+    for (const m of moves) {
+      if (!m.capture) continue;
+      if (isArmy(m.capture.side) || ignores || !isProtected(m.capture, grid, game.pieces)) caps.push(m);
+      else blocked.push(m);
     }
+    caps.sort((a, b) => captureScore(b) - captureScore(a) || a.capture.id - b.capture.id);
+    // "Wishes": defended colored pieces this enemy would rather have taken than what it does instead.
+    for (const m of blocked) {
+      if (!caps.length || captureScore(m) > captureScore(caps[0])) {
+        wishes.push({ attacker: p, target: m.capture, defenders: defendersOf(m.capture, grid, game.pieces) });
+      }
+    }
+    if (caps.length) { plans.push({ piece: p, ...caps[0] }); continue; }
 
     // 2) Otherwise advance. Pawns just push forward.
     const quiet = moves.filter((m) => !m.capture);
@@ -228,8 +273,9 @@ export function planEnemyMoves(game) {
       if (quiet.length) plans.push({ piece: p, ...quiet[0] });
       else {
         // Blocked by a friendly piece: try anyway, so a column of pawns can advance together.
-        const fx = p.x + CONFIG.armies[p.side].dir, ahead = inBounds(fx, p.y) && grid[fx][p.y];
-        if (ahead && ahead.side === p.side) plans.push({ piece: p, x: fx, y: p.y, capture: null });
+        const { dx, dy } = pawnDir(p);
+        const fx = p.x + dx, fy = p.y + dy, ahead = inBounds(fx, fy) && grid[fx][fy];
+        if (ahead && ahead.side === p.side) plans.push({ piece: p, x: fx, y: fy, capture: null });
       }
       continue;
     }
@@ -245,25 +291,18 @@ export function planEnemyMoves(game) {
     }
     if (best) plans.push({ piece: p, ...best });
   }
-  return plans;
+  return { plans, wishes };
 }
 
-function captureScore(m) {
-  return valueOf(m.capture) * 2 + (CONFIG.preferColoredOnTie && isColored(m.capture.side) ? 1 : 0);
-}
-
-// Resolution of simultaneous moves (deterministic):
+// Resolution of one army's simultaneous moves (deterministic):
 //  1. Captures resolve first, most valuable target first; if several pieces
 //     aim at the same target, the cheapest attacker gets it (then lowest id).
-//     A capture is cancelled if its mover was already taken, or the target is
-//     no longer on that square.
+//     A capture is cancelled if the target is no longer on that square.
 //  2. Quiet moves resolve in passes: any move whose destination is empty goes;
 //     repeat until nothing changes. Leftovers (blocked / contested) stay put.
 //     Contested empty squares go to the older piece (lower id).
 //  3. Sliding pieces re-check that their path is still clear when they move.
-export function enemyPhase(game) {
-  const plans = planEnemyMoves(game);
-  const moved = [];
+function resolveArmy(game, plans) {
   const alive = (p) => game.pieces.includes(p);
   const occupant = (x, y) => game.pieces.find((q) => q.x === x && q.y === y);
   const pathClear = (p, x, y) => {
@@ -272,16 +311,23 @@ export function enemyPhase(game) {
     for (let cx = p.x + dx, cy = p.y + dy; cx !== x || cy !== y; cx += dx, cy += dy) if (occupant(cx, cy)) return false;
     return true;
   };
+  const go = (m, captured) => {
+    const ev = { t: 'move', id: m.piece.id, side: m.piece.side, from: { x: m.piece.x, y: m.piece.y }, to: { x: m.x, y: m.y } };
+    if (captured) ev.captured = snap(captured);
+    game.events.push(ev);
+    m.piece.x = m.x; m.piece.y = m.y;
+  };
 
   const caps = plans.filter((m) => m.capture).sort((a, b) =>
     captureScore(b) - captureScore(a) || valueOf(a.piece) - valueOf(b.piece) || a.piece.id - b.piece.id);
   for (const m of caps) {
+    if (game.over) return;
     if (!alive(m.piece) || !alive(m.capture) || m.capture.x !== m.x || m.capture.y !== m.y) continue;
     if (!pathClear(m.piece, m.x, m.y)) continue;
     log(game, `${m.piece.side} ${pieceName(m.piece.type)} takes ${m.capture.side} ${pieceName(m.capture.type)} on ${sqName(m.x, m.y)}`);
-    moved.push({ from: { x: m.piece.x, y: m.piece.y }, to: { x: m.x, y: m.y }, side: m.piece.side, capture: true });
-    removePiece(game, m.capture);
-    m.piece.x = m.x; m.piece.y = m.y;
+    const c = m.capture;
+    removePiece(game, c);
+    go(m, c);
   }
 
   let pending = plans.filter((m) => !m.capture).sort((a, b) => a.piece.id - b.piece.id);
@@ -291,11 +337,8 @@ export function enemyPhase(game) {
     const rest = [];
     for (const m of pending) {
       if (!alive(m.piece)) continue;
-      if (!occupant(m.x, m.y) && pathClear(m.piece, m.x, m.y)) {
-        moved.push({ from: { x: m.piece.x, y: m.piece.y }, to: { x: m.x, y: m.y }, side: m.piece.side, capture: false });
-        m.piece.x = m.x; m.piece.y = m.y;
-        progress = true;
-      } else rest.push(m);
+      if (!occupant(m.x, m.y) && pathClear(m.piece, m.x, m.y)) { go(m, null); progress = true; }
+      else rest.push(m);
     }
     pending = rest;
   }
@@ -305,10 +348,77 @@ export function enemyPhase(game) {
     if (p.type !== 'P' || !isArmy(p.side)) continue;
     const far = CONFIG.armies[p.side].dir > 0 ? N - 1 : 0;
     if (p.x !== far) continue;
-    if (CONFIG.pawnPromotion === 'queen') { p.type = 'Q'; log(game, `${p.side} pawn promotes on ${sqName(p.x, p.y)}`); }
-    else if (CONFIG.pawnPromotion === 'remove') game.pieces = game.pieces.filter((q) => q !== p);
+    if (CONFIG.pawnPromotion === 'queen') {
+      p.type = 'Q';
+      game.events.push({ t: 'promote', id: p.id, side: p.side, type: 'Q' });
+      log(game, `${p.side} pawn promotes to a queen on ${sqName(p.x, p.y)}`);
+    } else if (CONFIG.pawnPromotion === 'remove') {
+      game.pieces = game.pieces.filter((q) => q !== p);
+      game.events.push({ t: 'vanish', id: p.id });
+    }
   }
-  game.lastEnemyMoves = moved;
+}
+
+// Colored pieces under attack by any enemy. danger = an attacker would actually take it
+// (the attacker ignores protection, or nobody defends the piece).
+export function coloredThreats(game) {
+  const grid = buildGrid(game.pieces);
+  const out = new Map(); // piece id -> { piece, attackers, danger }
+  for (const e of game.pieces) {
+    if (!isArmy(e.side)) continue;
+    for (const s of attackedSquares(e, grid)) {
+      const t = grid[s.x][s.y];
+      if (!t || !isColored(t.side)) continue;
+      if (!out.has(t.id)) out.set(t.id, { piece: t, attackers: [], danger: false });
+      const th = out.get(t.id);
+      th.attackers.push(e);
+      if (CONFIG.ignoresProtection.includes(e.type) || !isProtected(t, grid, game.pieces)) th.danger = true;
+    }
+  }
+  return out;
+}
+
+// Defense lines: a colored piece under threat from an enemy that respects protection
+// (any non-pawn by default), and each colored piece defending it.
+export function defenseLinks(game) {
+  const grid = buildGrid(game.pieces);
+  const threatened = new Set();
+  for (const e of game.pieces) {
+    if (!isArmy(e.side) || CONFIG.ignoresProtection.includes(e.type)) continue;
+    for (const s of attackedSquares(e, grid)) {
+      const t = grid[s.x][s.y];
+      if (t && isColored(t.side)) threatened.add(t);
+    }
+  }
+  const links = [];
+  for (const t of threatened) for (const d of defendersOf(t, grid, game.pieces)) links.push({ defender: d, target: t });
+  return links;
+}
+
+// Armies move one after another (white, then black). Each army moves simultaneously.
+// Every time an enemy moves wishing it could have taken a defended colored piece,
+// each defender of that piece earns a defense point.
+export function enemyPhase(game, { preview = false } = {}) {
+  for (const army of ARMIES) {
+    if (game.over) return;
+    const { plans, wishes } = planArmyMoves(game, army);
+    if (!preview) {
+      for (const { attacker, target, defenders } of wishes) {
+        for (const d of defenders) game.stats[d.side].defends++;
+        log(game, `${defenders.map((d) => cap(d.side)).join(' & ')} kept ${army}'s ${pieceName(attacker.type)} off ${target.side} on ${sqName(target.x, target.y)}`);
+      }
+    }
+    resolveArmy(game, plans);
+  }
+}
+
+// What the enemies would do if the players stopped moving now. Used for the intent arrows.
+export function previewEnemyMoves(game) {
+  const g = cloneGame(game);
+  g.events = [];
+  g.awaitingEnemy = false;
+  enemyPhase(g, { preview: true });
+  return g.events.filter((e) => e.t === 'move');
 }
 
 // ---------- spawning ----------
@@ -317,20 +427,25 @@ export function spawnRate(round) {
   return Math.min(s.rateMax, s.rateBase + s.rateGrowth * round);
 }
 
-export function spawnWeights(round) {
+export function spawnWeights(round, game = null, army = null) {
   const out = {};
   for (const [t, f] of Object.entries(CONFIG.spawn.weights)) out[t] = Math.max(0, f(round));
+  if (game && army && out.K) {
+    const kings = game.pieces.filter((p) => p.side === army && p.type === 'K').length;
+    if (kings >= CONFIG.spawn.maxKingsPerArmy) out.K = 0;
+  }
   return out;
 }
 
 export function averageSpawnValue(round) {
   const w = spawnWeights(round);
+  delete w.K; // kings are rare one-offs; leave them out of the "average value" readout
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   return Object.entries(w).reduce((a, [t, v]) => a + (v / total) * CONFIG.values[t], 0);
 }
 
-function pickType(game, round) {
-  const w = spawnWeights(round);
+function pickType(game, round, army) {
+  const w = spawnWeights(round, game, army);
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   let r = nextRandom(game) * total;
   for (const [t, v] of Object.entries(w)) { if ((r -= v) < 0) return t; }
@@ -343,19 +458,38 @@ function spawnOne(game, army, type) {
   for (let y = 0; y < N; y++) if (!game.pieces.some((p) => p.x === fx && p.y === y)) free.push(y);
   if (!free.length) return null;
   const y = free[Math.floor(nextRandom(game) * free.length)];
-  return addPiece(game, army, type, fx, y);
+  const p = addPiece(game, army, type, fx, y);
+  game.events.push({ t: 'spawn', piece: snap(p) });
+  return p;
+}
+
+function respawnPlayers(game) {
+  const still = [];
+  for (const r of game.pendingRespawn) {
+    let spot = null;
+    for (let d = 0; d < N && spot === null; d++) {
+      for (const x of [r.x - d, r.x + d]) {
+        if (spot === null && x >= 0 && x < N && !game.pieces.some((p) => p.x === x && p.y === 0)) spot = x;
+      }
+    }
+    if (spot === null) { still.push(r); continue; }
+    const p = addPiece(game, r.side, 'P', spot, 0);
+    game.events.push({ t: 'spawn', piece: snap(p) });
+    log(game, `${cap(r.side)} returns as a pawn on ${sqName(spot, 0)}`);
+  }
+  game.pendingRespawn = still;
 }
 
 export function spawnPhase(game) {
+  respawnPlayers(game);
   const rate = spawnRate(game.round);
-  game.lastSpawns = [];
   for (const army of ARMIES) {
-    let count = Math.floor(rate) + (nextRandom(game) < rate % 1 ? 1 : 0);
+    const count = Math.floor(rate) + (nextRandom(game) < rate % 1 ? 1 : 0);
     for (let i = 0; i < count; i++) {
-      const p = spawnOne(game, army, pickType(game, game.round));
-      if (p) { game.lastSpawns.push(p.id); log(game, `${army} ${pieceName(p.type)} enters on ${sqName(p.x, p.y)}`); }
+      const p = spawnOne(game, army, pickType(game, game.round, army));
+      if (p) log(game, `${army} ${pieceName(p.type)} enters on ${sqName(p.x, p.y)}`);
     }
   }
 }
 
-export const cloneGame = (g) => JSON.parse(JSON.stringify(g));
+export function cloneGame(g) { return JSON.parse(JSON.stringify(g)); }
