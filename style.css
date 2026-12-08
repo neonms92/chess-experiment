@@ -111,3 +111,36 @@ button.attention { background: #2f6f3e; border-color: #5fd07b; animation: checkp
 .floater .piece { animation: hover-bob 1.2s ease-in-out infinite alternate; filter: drop-shadow(0 14px 6px rgba(0,0,0,0.45)); }
 @keyframes float-across { from { left: 0; } to { left: 87.5%; } }
 @keyframes hover-bob { from { transform: translateY(-38%); } to { transform: translateY(-50%); } }
+
+/* Network play */
+header { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; }
+header .netbtn { grid-row: span 2; }
+.netbtn { font-size: 1.5rem; line-height: 1; padding: 6px 8px; display: flex; align-items: center; gap: 6px; }
+.netbtn.live { background: #2f5f3e; border-color: #5fd07b; }
+.netbadge { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.05em; }
+.netbadge:empty { display: none; }
+.netdlg { background: #23262d; color: var(--fg); border: 1px solid #555; border-radius: 10px; padding: 16px 18px; width: min(92vw, 440px); }
+.netdlg::backdrop { background: rgba(0,0,0,0.55); }
+.netdlg h2 { color: var(--fg); font-size: 1.2rem; margin: 0 0 12px; }
+.netclose { position: absolute; right: 10px; top: 10px; }
+.netclose button { padding: 2px 8px; }
+.netdlg input { background: #2a2d34; color: var(--fg); border: 1px solid #555; border-radius: 4px; padding: 6px; font: inherit; }
+.netname { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.netname input { flex: 1; }
+.netdlg .big { width: 100%; padding: 10px; font-size: 1.05rem; }
+.joinrow, .linkrow { display: flex; gap: 6px; }
+.joinrow input { flex: 1; text-transform: uppercase; letter-spacing: 0.15em; }
+.linkrow input { flex: 1; min-width: 0; font-size: 0.8rem; }
+.hint { color: var(--muted); font-size: 0.85rem; margin: 6px 0 12px; }
+.room { font-size: 1.1rem; margin-bottom: 8px; }
+.room strong { font-size: 1.6rem; letter-spacing: 0.15em; margin-left: 6px; }
+.roster { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.roster th, .roster td { padding: 5px 4px; text-align: center; border-top: 1px solid #33363e; }
+.roster th:first-child, .roster td:first-child { text-align: left; }
+.roster th .dot { margin: 0; }
+.roster input[type=checkbox] { width: 18px; height: 18px; }
+.netstatus { color: #f0c36b; min-height: 1em; margin: 8px 0 0; }
+.netstatus:empty { display: none; }
+.players .ctl { display: block; font-size: 0.75rem; color: var(--muted); margin-left: 16px; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: #3a3e48; border: 1px solid #666; border-radius: 8px; padding: 8px 14px; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 20; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
