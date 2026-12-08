@@ -205,6 +205,14 @@ async function playEvents(events, moveMs) {
 // ---------- input ----------
 async function onSquare(x, y) {
   if (busy || game.over || game.awaitingEnemy) return;
+  // A boxed-in player can tap their own piece to pass.
+  const me = playerPiece(game, currentPlayer(game));
+  if (me && me.x === x && me.y === y && !legalPlayerMoves(game).length && canPass(game)) {
+    undoStack.push(cloneGame(game));
+    passTurn(game);
+    await afterPlayerAction();
+    return;
+  }
   if (!legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) return;
   undoStack.push(cloneGame(game));
   playerMove(game, x, y);
@@ -366,6 +374,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   turnEl.textContent = enemyAnimating || game.awaitingEnemy ? 'White, then black, are moving…'
     : game.over ? 'Game over'
     : busy ? '…'
+    : !moves.length ? `${CONFIG.players.find((p) => p.id === cur).name} is boxed in: tap the piece or Pass`
     : `${CONFIG.players.find((p) => p.id === cur).name}'s turn`;
   $('check').classList.toggle('hidden', !inCheck || game.over);
 
@@ -384,6 +393,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   }).join('');
 
   $('pass').disabled = busy || !canPass(game);
+  $('pass').classList.toggle('attention', idle && !moves.length);
   $('pass').title = CONFIG.allowPass ? '' : 'Only available when your piece has no legal move';
   $('undo').disabled = busy || !undoStack.length;
   $('undo').textContent = undoStack.length ? `Undo (${undoStack.length})` : 'Undo';
