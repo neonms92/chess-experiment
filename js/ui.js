@@ -348,6 +348,15 @@ $('newgame').addEventListener('click', () => { if (!busy) restart(); });
 $('restart-seed').addEventListener('click', () => { if (!busy) restart(+$('seed').value | 0); });
 $('intent').addEventListener('change', () => render());
 $('threats').addEventListener('change', () => render());
+// Dust on/off, remembered across visits.
+const DUST_KEY = 'crossfire.showDust';
+try { if (localStorage.getItem(DUST_KEY) === '0') $('showdust').checked = false; } catch (e) { /* storage blocked */ }
+const applyDust = () => { dustEl.style.display = $('showdust').checked ? '' : 'none'; };
+$('showdust').addEventListener('change', () => {
+  try { localStorage.setItem(DUST_KEY, $('showdust').checked ? '1' : '0'); } catch (e) { /* storage blocked */ }
+  applyDust();
+});
+applyDust();
 $('defense').addEventListener('change', () => render());
 
 // ---------- render ----------
