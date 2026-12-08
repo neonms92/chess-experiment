@@ -94,8 +94,6 @@ h2 { margin: 4px 0 0; font-size: 1rem; color: var(--muted); }
 
 .sq.check::after { content: ''; position: absolute; inset: 4%; border-radius: 50%; pointer-events: none; animation: checkpulse 0.9s ease-in-out infinite; background: radial-gradient(circle, rgba(255,40,40,0.55) 0%, rgba(255,40,40,0) 70%); }
 @keyframes checkpulse { 50% { opacity: 0.35; } }
-.check { background: #5a1a1a; color: #ffd6d2; border: 1px solid #d63a2f; border-radius: 8px; padding: 8px 12px; font-weight: 600; animation: checkpulse 0.9s ease-in-out infinite; }
-.check.hidden { display: none; }
 
 /* Panic lines (piece can be taken) and sweat drop (piece is attacked but guarded). */
 .panic line { stroke: #ff3b30; stroke-width: 0.05; stroke-linecap: round; stroke-dasharray: 0.2 0.25; filter: drop-shadow(0 0 0.02px #000); animation: panic 0.45s linear infinite; }
@@ -106,3 +104,10 @@ h2 { margin: 4px 0 0; font-size: 1rem; color: var(--muted); }
 /* Dust particles scale around their own centre, not the board's corner. */
 #dust circle { transform-box: fill-box; transform-origin: center; }
 button.attention { background: #2f6f3e; border-color: #5fd07b; animation: checkpulse 1.1s ease-in-out infinite; }
+
+/* A captured player's pawn hovering over the bottom row, waiting to be dropped. */
+.floater { position: absolute; width: 12.5%; height: 12.5%; top: 87.5%; left: 0; display: flex; align-items: center; justify-content: center;
+  font-size: min(9vw, 60px); line-height: 1; animation: float-across 9s ease-in-out infinite alternate; z-index: 6; }
+.floater .piece { animation: hover-bob 1.2s ease-in-out infinite alternate; filter: drop-shadow(0 14px 6px rgba(0,0,0,0.45)); }
+@keyframes float-across { from { left: 0; } to { left: 87.5%; } }
+@keyframes hover-bob { from { transform: translateY(-38%); } to { transform: translateY(-50%); } }

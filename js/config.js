@@ -15,9 +15,9 @@ export const CONFIG = {
   // Game ends when any of these player pieces is captured.
   losingPieces: ['red'],
 
-  // Other captured players come back as a pawn of their color on rank 1, as close
-  // as possible to the file they were captured on, at the end of the enemy turn.
-  // The pawn moves up the board and promotes back to the player's piece on rank 8.
+  // On a captured player's next turn they drop a pawn of their color onto any empty
+  // square of rank 1 (that is their move). The pawn moves up the board and promotes
+  // back to the player's piece on rank 8.
   respawnAsPawn: true,
 
   // Piece values. Enemies capture greedily by these numbers; player "points" use them too.

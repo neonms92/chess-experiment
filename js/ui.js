@@ -1,7 +1,7 @@
 import { CONFIG, PLAYER_ORDER } from './config.js';
 import {
   newGame, legalPlayerMoves, playerMove, passTurn, runEnemyTurn, previewEnemyMoves,
-  currentPlayer, playerPiece, canPass, defenseLinks, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
+  currentPlayer, playerPiece, canPass, isDropping, defenseLinks, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
   spawnRate, averageSpawnValue, cloneGame, sqName,
 } from './engine.js';
 
@@ -153,6 +153,19 @@ function syncDust() {
   for (const d of game.dust) if (!dustEls.has(d.seed)) dustGroup(d, false);
 }
 
+// ---------- floating drop-in pawn ----------
+let floaterEl = null;
+function removeFloater() { if (floaterEl) { floaterEl.remove(); floaterEl = null; } }
+function showFloater(side) {
+  if (floaterEl && floaterEl.dataset.side === side) return;
+  removeFloater();
+  floaterEl = document.createElement('div');
+  floaterEl.className = 'floater';
+  floaterEl.dataset.side = side;
+  floaterEl.innerHTML = `<span class="piece colored ${side}">${GLYPH.P}${VS15}</span>`;
+  piecesEl.appendChild(floaterEl);
+}
+
 // ---------- animation ----------
 function glide(el, from, to, ms, strobe) {
   const dx = (to.x - from.x) * 100, dy = -(to.y - from.y) * 100;
@@ -194,6 +207,18 @@ async function playEvents(events, moveMs) {
       await sleep(700);
     } else if (e.t === 'vanish') {
       dropPiece(e.id);
+    } else if (e.t === 'drop') {
+      const from = floaterEl && floaterEl.getBoundingClientRect();
+      removeFloater();
+      const el = pieceEl(e.piece);
+      const to = el.getBoundingClientRect();
+      const dx = from ? from.left - to.left : 0;
+      await el.animate([
+        { transform: `translate(${dx}px, -45%)`, offset: 0 },
+        { transform: 'translate(0, -45%)', offset: 0.35 },
+        { transform: 'translate(0, 6%)', offset: 0.8 },
+        { transform: 'translate(0, 0)', offset: 1 },
+      ], { duration: A.moveMs * 1.2, easing: 'ease-in' }).finished;
     } else if (e.t === 'spawn') {
       const group = [e];
       while (events[i + 1] && events[i + 1].t === 'spawn') group.push(events[++i]);
@@ -287,7 +312,6 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   const threats = busy ? new Map() : coloredThreats(game);
   const threatAt = new Map([...threats.values()].map((t) => [t.piece.x + ',' + t.piece.y, t]));
   const losing = game.pieces.find((p) => CONFIG.losingPieces.includes(p.side));
-  const inCheck = !!(losing && threats.has(losing.id));
 
   for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
     const el = sqEl(x, y);
@@ -378,14 +402,17 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   }
 
   const cur = currentPlayer(game);
+  const dropping = idle && cur !== undefined && isDropping(game, cur);
+  if (dropping) showFloater(cur); else if (!busy) removeFloater();
   const turnEl = $('turn');
   turnEl.className = 'turn ' + (game.over || game.awaitingEnemy || enemyAnimating || cur === undefined ? '' : cur);
   turnEl.textContent = enemyAnimating || game.awaitingEnemy ? 'White, then black, are moving…'
     : game.over ? 'Game over'
     : busy ? '…'
+    : dropping && moves.length ? `${CONFIG.players.find((p) => p.id === cur).name}: tap a bottom-row square to drop your pawn in`
+    : dropping ? `${CONFIG.players.find((p) => p.id === cur).name} can't drop in yet (bottom row is full): Pass`
     : !moves.length ? `${CONFIG.players.find((p) => p.id === cur).name} is boxed in: tap the piece or Pass`
     : `${CONFIG.players.find((p) => p.id === cur).name}'s turn`;
-  $('check').classList.toggle('hidden', !inCheck || game.over);
 
   const stats = Object.values(game.stats);
   $('round').textContent = game.round;
@@ -395,7 +422,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   $('playerstats').innerHTML = CONFIG.players.map((pl) => {
     const s = game.stats[pl.id];
     const piece = playerPiece(game, pl.id);
-    const what = piece ? (piece.type === pl.type ? '' : ' (pawn)') : ' (returning)';
+    const what = piece ? (piece.type === pl.type ? '' : ' (pawn)') : ' (dropping in)';
     const cls = [pl.id === cur && !game.over ? 'current' : '', piece ? '' : 'down'].join(' ');
     return `<tr class="${cls}"><td><span class="dot ${pl.id}"></span>${pl.name}${what}</td>` +
       `<td>${s.captures}</td><td>${s.points}</td><td>${s.defends}</td><td>${s.lost}</td></tr>`;
