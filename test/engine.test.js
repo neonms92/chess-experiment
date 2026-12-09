@@ -207,6 +207,31 @@ test('white moves before black, and black plans against the new board', () => {
   assert.deepEqual(g.pieces.filter((p) => p.side !== 'red').map((p) => [p.side, p.x, p.y]), [['white', 2, 2]]);
 });
 
+test('each enemy picks its move from the board as it stands at its turn', () => {
+  // Black pawns on f1 and h1, both unmoved. f1 goes first (older), clearing the way, so
+  // h1 then double-steps onto f1 instead of the single step it would have planned before.
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 4, y: 7 },
+    { side: 'black', type: 'P', x: 5, y: 0 },
+    { side: 'black', type: 'P', x: 7, y: 0 },
+  ]);
+  const arrows = previewEnemyMoves(g).filter((m) => m.side === 'black').map((m) => [m.id, m.to.x]);
+  assert.deepEqual(arrows, [[2, 3], [3, 5]]); // the preview shows the same thing
+  enemyPhase(g);
+  assert.deepEqual(g.pieces.filter((p) => p.side === 'black').map((p) => [p.x, p.y]), [[3, 0], [5, 0]]);
+});
+
+test('an enemy boxed in by a friend moves once the friend has moved', () => {
+  // White pawn a1 is stuck behind b1. b1 double-steps to d1, then a1 double-steps to c1.
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 4, y: 7 },
+    { side: 'white', type: 'P', x: 0, y: 0 },
+    { side: 'white', type: 'P', x: 1, y: 0 },
+  ]);
+  enemyPhase(g);
+  assert.deepEqual(g.pieces.filter((p) => p.side === 'white').map((p) => [p.x, p.y]), [[2, 0], [3, 0]]);
+});
+
 test('captured players drop a pawn back in on their next turn and promote on rank 8', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 7, y: 7 },

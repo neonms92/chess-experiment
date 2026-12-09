@@ -144,7 +144,10 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
     addPiece(game, pl.id, pl.type, x, y);
   }
   for (const army of ARMIES) {
-    for (let i = 0; i < CONFIG.spawn.initialPawns; i++) spawnOne(game, army, 'P');
+    const placed = [];
+    for (let i = 0; i < CONFIG.spawn.initialPawns; i++) { const p = spawnOne(game, army, 'P'); if (p) placed.push(p); }
+    placed.sort((a, b) => a.y - b.y);
+    log(game, `${army} pawns start on ${placed.map((p) => sqName(p.x, p.y)).join(', ')}`);
   }
   game.events = [];
   game.turnIdx = firstAliveFrom(game, 0);
@@ -371,20 +374,22 @@ function nearestHostile(army, pieces, x, y) {
   return d;
 }
 
-// Every piece of one army picks a move from the same snapshot of the board.
+// What each piece of one army that has not moved yet (`done`) would do on the board as it
+// stands now. The enemy phase calls this again before every single move, so no piece ever
+// acts on a stale board.
 // An army with a king protects it above all else:
 //  - The king never steps onto an attacked square. With no safe move it stays put,
 //    unless it is already in check.
 //  - In check, the king picks the army's rescue: a piece (or the king) captures the
 //    attacker, else the king steps to safety, else a piece blocks the line. That piece's
-//    move is decided by the king.
+//    move is decided by the king (a `dictated` plan, which goes before any other move).
 //  - No piece of the army may make a move that leaves its king attacked.
-export function planArmyMoves(game, army) {
+export function planArmyMoves(game, army, done = new Set()) {
   const grid = buildGrid(game.pieces);
   const colored = game.pieces.filter((p) => isColored(p.side));
   const plans = [], wishes = [];
   const king = game.pieces.find((p) => p.side === army && p.type === 'K');
-  const dictated = new Map(); // piece -> { move, alts }
+  const dictated = new Map(); // piece -> move
   let base = game.pieces;      // the board the rest of the army checks king safety against
   let safety = !!king;
   const safeOn = (pieces, piece, m) => {
@@ -393,12 +398,12 @@ export function planArmyMoves(game, army) {
     return !k || !attackedFor(army, after, k.x, k.y);
   };
 
-  if (king) {
+  if (king && !done.has(king)) {
     const inCheck = attackedFor(army, game.pieces, king.x, king.y);
     if (inCheck) {
       const rescues = [];
       for (const p of game.pieces) {
-        if (p.side !== army) continue;
+        if (p.side !== army || done.has(p)) continue;
         for (const m of movesFor(p, grid)) if (safeOn(game.pieces, p, m)) rescues.push({ piece: p, m });
       }
       const kind = (r) => (r.m.capture ? 0 : r.piece === king ? 1 : 2); // capture, then step away, then block
@@ -407,8 +412,7 @@ export function planArmyMoves(game, army) {
         || valueOf(a.piece) - valueOf(b.piece) || a.piece.id - b.piece.id);
       if (rescues.length) {
         const { piece, m } = rescues[0];
-        const alts = piece === king ? rescues.filter((r) => r.piece === king && r.m !== m).map((r) => r.m) : [];
-        dictated.set(piece, { move: m, alts });
+        dictated.set(piece, m);
         base = afterMove(game.pieces, piece, m);
         log(game, `${army} king is in check: ${piece === king ? 'it ' + (m.capture ? 'captures' : 'steps away') : pieceName(piece.type) + (m.capture ? ' captures the attacker' : ' blocks')}`);
       } else {
@@ -422,19 +426,15 @@ export function planArmyMoves(game, army) {
         .sort((a, b) => b.d - a.d || a.i - b.i).map((o) => o.m);
       const choice = caps[0] || quiet[0];
       if (choice) {
-        dictated.set(king, { move: choice, alts: caps.length ? quiet : quiet.slice(1) });
+        dictated.set(king, choice);
         base = afterMove(game.pieces, king, choice);
       } // else every move walks into check: the king passes
     }
   }
 
   for (const p of game.pieces) {
-    if (p.side !== army) continue;
-    if (dictated.has(p)) {
-      const { move, alts } = dictated.get(p);
-      plans.push({ piece: p, ...move, alts });
-      continue;
-    }
+    if (p.side !== army || done.has(p)) continue;
+    if (dictated.has(p)) { plans.push({ piece: p, ...dictated.get(p), dictated: true }); continue; }
     if (p === king && safety) continue; // the king only moves through its own decision above
     const ok = (m) => !safety || p === king || safeOn(base, p, m);
     const moves = movesFor(p, grid).filter(ok);
@@ -455,8 +455,7 @@ export function planArmyMoves(game, army) {
       }
     }
     // 2) Rank quiet moves. Pawns push as far forward as they can; other pieces close in
-    //    on the nearest colored piece, drifting forward on ties. Every piece moves if it
-    //    can: the ranked list is kept so a blocked or cancelled move falls back to the next.
+    //    on the nearest colored piece, drifting forward on ties.
     const quiet = moves.filter((m) => !m.capture);
     let ranked;
     if (p.type === 'P') {
@@ -466,97 +465,47 @@ export function planArmyMoves(game, army) {
       const score = (x, y) => (colored.length ? 10 * Math.min(...colored.map((c) => Math.max(Math.abs(c.x - x), Math.abs(c.y - y)))) : 0) - (x - p.x) * dir;
       ranked = quiet.map((m, i) => ({ m, s: score(m.x, m.y), i })).sort((a, b) => a.s - b.s || a.i - b.i).map((o) => o.m);
     }
-    if (caps.length) { plans.push({ piece: p, ...caps[0], alts: ranked }); continue; }
-    if (ranked.length) { plans.push({ piece: p, ...ranked[0], alts: ranked.slice(1) }); continue; }
-    if (p.type === 'P') {
-      // Blocked by a friendly piece: try anyway, so a column of pawns can advance together.
-      const { dx, dy } = pawnDir(p);
-      const fx = p.x + dx, fy = p.y + dy, ahead = inBounds(fx, fy) && grid[fx][fy];
-      const m = { x: fx, y: fy, capture: null };
-      if (ahead && ahead.side === p.side && ok(m)) plans.push({ piece: p, ...m, alts: [] });
-    }
+    const best = caps[0] || ranked[0];
+    if (best) plans.push({ piece: p, ...best });
   }
-  return { plans, wishes };
+  return { plans, wishes, kingRules: !!king && safety };
 }
 
-// Resolution of one army's simultaneous moves (deterministic):
-//  1. Captures resolve first, most valuable target first; if several pieces
-//     aim at the same target, the cheapest attacker gets it (then lowest id).
-//     A capture is cancelled if the target is no longer on that square.
-//  2. Quiet moves resolve in passes: any move whose destination is empty goes;
-//     repeat until nothing changes. Leftovers (blocked / contested) stay put.
-//     Contested empty squares go to the older piece (lower id).
-//  3. Sliding pieces re-check that their path is still clear when they move.
-function resolveArmy(game, plans) {
-  const alive = (p) => game.pieces.includes(p);
-  const occupant = (x, y) => game.pieces.find((q) => q.x === x && q.y === y);
-  const pathClear = (p, x, y) => {
-    if (p.type === 'N' || p.type === 'K') return true;
-    if (p.type === 'P' && Math.abs(x - p.x) + Math.abs(y - p.y) < 2) return true;
-    const dx = Math.sign(x - p.x), dy = Math.sign(y - p.y);
-    for (let cx = p.x + dx, cy = p.y + dy; cx !== x || cy !== y; cx += dx, cy += dy) if (occupant(cx, cy)) return false;
-    return true;
-  };
-  const go = (m, captured) => {
-    const ev = { t: 'move', id: m.piece.id, side: m.piece.side, from: { x: m.piece.x, y: m.piece.y }, to: { x: m.x, y: m.y } };
-    if (captured) ev.captured = snap(captured);
-    game.events.push(ev);
-    const fromX = m.piece.x, fromY = m.piece.y;
-    m.piece.x = m.x; m.piece.y = m.y;
-    m.piece.moved = true;
-    markDoubleStep(m.piece, fromX, fromY, game.round);
-  };
+// Which planned move goes next: the king's decision, then captures (most valuable target
+// first, cheapest attacker on ties), then quiet moves, oldest piece (lowest id) first.
+function nextPlan(plans) {
+  const rank = (m) => (m.dictated ? 0 : m.capture ? 1 : 2);
+  return [...plans].sort((a, b) => rank(a) - rank(b)
+    || (a.capture && b.capture && !a.dictated && !b.dictated
+      ? captureScore(b) - captureScore(a) || valueOf(a.piece) - valueOf(b.piece) : 0)
+    || a.piece.id - b.piece.id)[0];
+}
 
-  const caps = plans.filter((m) => m.capture).sort((a, b) =>
-    captureScore(b) - captureScore(a) || valueOf(a.piece) - valueOf(b.piece) || a.piece.id - b.piece.id);
-  const fallback = []; // captures that fell through: these pieces still try a quiet move
-  for (const m of caps) {
-    if (game.over) return;
-    if (!alive(m.piece)) continue;
-    const gone = m.ep ? !m.capture.ep || occupant(m.x, m.y) : m.capture.x !== m.x || m.capture.y !== m.y;
-    if (!alive(m.capture) || gone || !pathClear(m.piece, m.x, m.y)) {
-      if (m.alts.length) fallback.push({ piece: m.piece, ...m.alts[0], capture: null, alts: m.alts.slice(1) });
-      continue;
-    }
-    log(game, `${m.piece.side} ${pieceName(m.piece.type)} takes ${m.capture.side} ${pieceName(m.capture.type)} on ${sqName(m.x, m.y)}`);
-    const c = m.capture;
+// Carry out one enemy move, planned on the current board.
+function makeEnemyMove(game, m) {
+  const c = m.capture;
+  const ev = { t: 'move', id: m.piece.id, side: m.piece.side, from: { x: m.piece.x, y: m.piece.y }, to: { x: m.x, y: m.y } };
+  if (c) {
+    log(game, `${m.piece.side} ${pieceName(m.piece.type)} takes ${c.side} ${pieceName(c.type)} on ${sqName(m.x, m.y)}`);
     removePiece(game, c);
-    go(m, c);
-    if (c.type === 'K' && isArmy(c.side) && CONFIG.kingCaptureWipesArmy) {
-      // An army whose king falls falls with it, whoever took the king. No player gets credit.
-      const rest = game.pieces.filter((q) => q.side === c.side);
-      for (const q of rest) removePiece(game, q);
-      game.events.push({ t: 'wipe', by: m.piece.side, army: c.side, pieces: rest.map(snap) });
-      log(game, `${m.piece.side} topples the ${c.side} king: all ${rest.length} other ${c.side} pieces fall!`);
-    }
+    ev.captured = snap(c);
   }
-
-  if (game.over) return; // the red king fell: nothing else moves this turn
-
-  let pending = [...plans.filter((m) => !m.capture), ...fallback].sort((a, b) => a.piece.id - b.piece.id);
-  const free = (m) => !occupant(m.x, m.y) && pathClear(m.piece, m.x, m.y);
-  for (;;) {
-    let progress = true;
-    while (progress && pending.length) {
-      progress = false;
-      const rest = [];
-      for (const m of pending) {
-        if (!alive(m.piece)) continue;
-        if (free(m)) { go(m, null); progress = true; } else rest.push(m);
-      }
-      pending = rest;
-    }
-    // Still stuck: fall back to each piece's next-best move that is open now.
-    let moved = false;
-    for (const m of pending) {
-      const alt = m.alts.find((a) => free({ piece: m.piece, ...a }));
-      if (alt) { go({ piece: m.piece, ...alt }, null); m.done = true; moved = true; }
-    }
-    pending = pending.filter((m) => !m.done);
-    if (!moved) break;
+  game.events.push(ev);
+  const fromX = m.piece.x, fromY = m.piece.y;
+  m.piece.x = m.x; m.piece.y = m.y;
+  m.piece.moved = true;
+  markDoubleStep(m.piece, fromX, fromY, game.round);
+  if (c && c.type === 'K' && isArmy(c.side) && CONFIG.kingCaptureWipesArmy) {
+    // An army whose king falls falls with it, whoever took the king. No player gets credit.
+    const rest = game.pieces.filter((q) => q.side === c.side);
+    for (const q of rest) removePiece(game, q);
+    game.events.push({ t: 'wipe', by: m.piece.side, army: c.side, pieces: rest.map(snap) });
+    log(game, `${m.piece.side} topples the ${c.side} king: all ${rest.length} other ${c.side} pieces fall!`);
   }
+}
 
-  // Promotion at the far edge.
+// Army pawns that reached the far edge.
+function promoteArmyPawns(game) {
   for (const p of [...game.pieces]) {
     if (p.type !== 'P' || !isArmy(p.side)) continue;
     const far = CONFIG.armies[p.side].dir > 0 ? N - 1 : 0;
@@ -618,21 +567,39 @@ export function defenseLinks(game) {
   return links;
 }
 
-// Armies move one after another (white, then black). Each army moves simultaneously.
+// Armies move one after another (white, then black), and within an army one piece at a
+// time. Before every move the army re-plans on the board as it stands, so each piece's
+// move is chosen from the position it actually moves in. A piece that cannot move yet
+// (say, boxed in by a friend) gets another chance after each later move.
 // Every time an enemy moves wishing it could have taken a defended colored piece,
 // each defender of that piece earns a defense point.
 export function enemyPhase(game, { preview = false } = {}) {
   for (const army of ARMIES) {
     if (game.over) return;
     clearEp(game.pieces, army);
-    const { plans, wishes } = planArmyMoves(game, army);
-    if (!preview) {
-      for (const { attacker, target, defenders } of wishes) {
-        for (const d of defenders) game.stats[d.side].defends++;
-        log(game, `${defenders.map((d) => cap(d.side)).join(' & ')} kept ${army}'s ${pieceName(attacker.type)} off ${target.side} on ${sqName(target.x, target.y)}`);
+    const done = new Set();
+    for (let first = true; !game.over; first = false) {
+      const { plans, wishes, kingRules } = planArmyMoves(game, army, done);
+      // The king decides once, at the start: after that it stays where it is (unless it is
+      // doomed, in which case it acts like any other piece).
+      const king = kingRules && first ? game.pieces.find((p) => p.side === army && p.type === 'K') : null;
+      const m = nextPlan(plans);
+      if (m) {
+        if (!preview) {
+          for (const { attacker, target, defenders } of wishes) {
+            if (attacker !== m.piece) continue;
+            for (const d of defenders) game.stats[d.side].defends++;
+            log(game, `${defenders.map((d) => cap(d.side)).join(' & ')} kept ${army}'s ${pieceName(attacker.type)} off ${target.side} on ${sqName(target.x, target.y)}`);
+          }
+        }
+        makeEnemyMove(game, m);
+        done.add(m.piece);
       }
+      if (king) done.add(king);
+      if (!m && !king) break;
     }
-    resolveArmy(game, plans);
+    if (game.over) return;
+    promoteArmyPawns(game);
   }
 }
 
