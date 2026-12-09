@@ -474,6 +474,17 @@ window.addEventListener('popstate', () => {
   if (canUndoHere()) act({ t: 'undo' });
   else history.back();
 });
+$('copylog').addEventListener('click', async () => {
+  const g = ended() ? record[replayEnd()].state : game; // during a replay, still the whole game's log
+  const text = [`Crossfire, seed ${g.seed}`, ...g.log].join('\n');
+  try { await navigator.clipboard.writeText(text); toast('Log copied'); }
+  catch {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    document.body.appendChild(ta); ta.select();
+    toast(document.execCommand('copy') ? 'Log copied' : 'Could not copy the log');
+    ta.remove();
+  }
+});
 // New game is allowed while a replay plays: it stops the replay after the move under way.
 function newGameClick(seed) {
   if (busy && !(replay && replay.playing)) return;
