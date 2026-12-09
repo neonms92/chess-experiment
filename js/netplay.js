@@ -18,7 +18,28 @@ export class Table {
     this.undo = []; // [{ state, color, at }]: the game before each player action this round;
                     // at = where that player's piece is afterwards (tap it to undo), null if it has none
     this.v = 0;     // bumped by every change, so a request made against an old position is refused
+    // The whole game so far, for replays: where it began and every move still standing (undone ones
+    // are dropped). The engine is deterministic, so replaying these rebuilds every state exactly.
+    this.start = cloneGame(game);
+    this.moves = [];
   }
+
+  /**
+   * Rebuild a table from a history. Returns { table, frames } where frames is every state in order,
+   * [{ state, enemy }], starting with the start position: what a replay steps through.
+   */
+  static fromHistory(start, moves) {
+    const table = new Table(cloneGame(start));
+    const frames = [{ state: cloneGame(start) }];
+    for (const m of moves) {
+      const res = table.apply(m);
+      if (res.error) throw new Error('history does not replay: ' + res.error);
+      frames.push(...res.frames);
+    }
+    return { table, frames };
+  }
+
+  history() { return { start: cloneGame(this.start), moves: this.moves.map((m) => ({ ...m })) }; }
 
   info() {
     const top = this.undo[this.undo.length - 1];
@@ -26,12 +47,14 @@ export class Table {
   }
 
   /** The current position, for a player who just joined. */
-  sync() { return { t: 'sync', state: cloneGame(this.game), ...this.info() }; }
+  sync() { return { t: 'sync', state: cloneGame(this.game), history: this.history(), ...this.info() }; }
 
   /** Start over from a new game (new game, restart with seed). */
   reset(game) {
     this.game = game;
     this.undo = [];
+    this.start = cloneGame(game);
+    this.moves = [];
     this.v++;
     return { t: 'reset', state: cloneGame(game), ...this.info() };
   }
@@ -52,6 +75,7 @@ export class Table {
       if (!top) return { error: 'nothing to undo' };
       if (!may(top.color)) return { error: `you can't undo ${top.color}'s move` };
       this.undo.pop();
+      this.moves.pop();
       this.game = top.state;
       this.v++;
       return { t: 'undo', state: cloneGame(top.state), ...this.info() };
@@ -71,6 +95,8 @@ export class Table {
     }
 
     const before = cloneGame(g);
+    const move = action.t === 'move' ? { t: 'move', x: action.x, y: action.y } : { t: 'pass' };
+    this.moves.push(move);
     if (action.t === 'move') playerMove(g, action.x, action.y); else passTurn(g);
     const frames = [{ state: cloneGame(g) }];
     if (g.awaitingEnemy) {
@@ -83,7 +109,7 @@ export class Table {
       this.undo.push({ state: before, color, at });
     }
     this.v++;
-    return { t: 'play', color, frames, ...this.info() };
+    return { t: 'play', color, move, frames, ...this.info() };
   }
 }
 
