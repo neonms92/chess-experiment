@@ -10,7 +10,14 @@
   --muted: #9a9aa2;
 }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--fg); }
+body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--fg); transition: background-color 0.4s ease; }
+/* Optional turn tint: nudge the page background toward the side to move. */
+body.tint[data-turn="red"] { background: color-mix(in srgb, var(--bg) 80%, var(--red)); }
+body.tint[data-turn="blue"] { background: color-mix(in srgb, var(--bg) 80%, var(--blue)); }
+body.tint[data-turn="yellow"] { background: color-mix(in srgb, var(--bg) 84%, var(--yellow)); }
+body.tint[data-turn="green"] { background: color-mix(in srgb, var(--bg) 80%, var(--green)); }
+body.tint[data-turn="white"] { background: color-mix(in srgb, var(--bg) 82%, #fbf8ef); }
+body.tint[data-turn="black"] { background: color-mix(in srgb, var(--bg) 45%, #000); }
 header { padding: 12px 20px 0; }
 h1 { margin: 0; font-size: 1.6rem; letter-spacing: 0.04em; }
 .tagline { margin: 4px 0 0; color: var(--muted); }
