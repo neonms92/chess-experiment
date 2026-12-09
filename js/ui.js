@@ -237,18 +237,13 @@ function showFloater(side) {
 }
 
 // ---------- animation ----------
-function glide(el, from, to, ms, strobe) {
+function glide(el, from, to, ms) {
   const dx = (to.x - from.x) * 100, dy = -(to.y - from.y) * 100;
   place(el, from.x, from.y);
   el.style.zIndex = 5;
-  const glyph = el.firstElementChild;
-  const flash = strobe && glyph.animate(
-    [{ opacity: 1, filter: 'brightness(1)' }, { opacity: 0.15, filter: 'brightness(2.5)' }, { opacity: 1, filter: 'brightness(1)' }],
-    { duration: 90, iterations: Infinity });
   const anim = el.animate([{ transform: 'translate(0, 0)' }, { transform: `translate(${dx}%, ${dy}%)` }],
     { duration: ms, easing: 'ease-in-out' });
   return anim.finished.then(() => {
-    if (flash) flash.cancel();
     place(el, to.x, to.y);
     el.style.zIndex = '';
   });
@@ -266,8 +261,8 @@ async function playEvents(events, moveMs) {
     if (e.t === 'move') {
       const el = pieceEls.get(e.id);
       if (!el) continue;
-      const strobe = e.captured && isColored(e.captured.side);
-      await glide(el, e.from, e.to, moveMs, strobe);
+      if (isArmy(e.side)) setTint(e.side);
+      await glide(el, e.from, e.to, moveMs);
       if (e.captured) burst(e.captured);
     } else if (e.t === 'promote') {
       const el = pieceEls.get(e.id);
@@ -278,7 +273,7 @@ async function playEvents(events, moveMs) {
     } else if (e.t === 'vanish') {
       dropPiece(e.id);
     } else if (e.t === 'swap') {
-      await Promise.all(e.moves.map((m) => { const el = pieceEls.get(m.id); return el ? glide(el, m.from, m.to, moveMs, false) : null; }));
+      await Promise.all(e.moves.map((m) => { const el = pieceEls.get(m.id); return el ? glide(el, m.from, m.to, moveMs) : null; }));
     } else if (e.t === 'drop') {
       const from = floaterEl && floaterEl.getBoundingClientRect();
       removeFloater();
@@ -380,6 +375,18 @@ $('showdust').addEventListener('change', () => {
 });
 applyDust();
 $('defense').addEventListener('change', () => render());
+// Background tint toward whoever's turn it is: off by default, remembered across visits.
+const TINT_KEY = 'crossfire.turnTint';
+try { if (localStorage.getItem(TINT_KEY) === '1') $('turntint').checked = true; } catch (e) { /* storage blocked */ }
+const applyTint = () => document.body.classList.toggle('tint', $('turntint').checked);
+$('turntint').addEventListener('change', () => {
+  try { localStorage.setItem(TINT_KEY, $('turntint').checked ? '1' : '0'); } catch (e) { /* storage blocked */ }
+  applyTint();
+});
+applyTint();
+function setTint(side) {
+  if (side) document.body.dataset.turn = side; else delete document.body.dataset.turn;
+}
 
 // ---------- render ----------
 function render({ piecesToo = true, hideArrows = false } = {}) {
@@ -503,6 +510,10 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   if (dropping) showFloater(cur); else if (!busy) removeFloater();
   const turnEl = $('turn');
   turnEl.className = 'turn ' + (game.over || game.awaitingEnemy || enemyAnimating || cur === undefined ? '' : cur);
+  // During enemy playback the moving army sets the tint (see playEvents).
+  if (game.over) setTint(null);
+  else if (game.awaitingEnemy && !enemyAnimating) setTint('white');
+  else if (!enemyAnimating && cur !== undefined) setTint(cur);
   const curName = cur === undefined ? '' : CONFIG.players.find((p) => p.id === cur).name;
   const others = cur === undefined ? [] : controllers(cur);
   turnEl.textContent = enemyAnimating || game.awaitingEnemy ? 'White, then black, are moving…'
