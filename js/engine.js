@@ -144,7 +144,10 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
     addPiece(game, pl.id, pl.type, x, y);
   }
   for (const army of ARMIES) {
-    for (let i = 0; i < CONFIG.spawn.initialPawns; i++) spawnOne(game, army, 'P');
+    const placed = [];
+    for (let i = 0; i < CONFIG.spawn.initialPawns; i++) { const p = spawnOne(game, army, 'P'); if (p) placed.push(p); }
+    placed.sort((a, b) => a.y - b.y);
+    log(game, `${army} pawns start on ${placed.map((p) => sqName(p.x, p.y)).join(', ')}`);
   }
   game.events = [];
   game.turnIdx = firstAliveFrom(game, 0);

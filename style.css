@@ -83,6 +83,8 @@ details { background: #2a2d34; border-radius: 6px; padding: 8px 10px; }
 details ul { padding-left: 18px; margin: 6px 0 0; }
 details li { margin-bottom: 4px; font-size: 0.9rem; }
 h2 { margin: 4px 0 0; font-size: 1rem; color: var(--muted); }
+.loghead { display: flex; align-items: center; justify-content: space-between; }
+.loghead button { font-size: 0.75rem; padding: 2px 8px; }
 .log { margin: 0; padding-left: 28px; max-height: 260px; overflow-y: auto; font-size: 0.85rem; color: #cfcdc6; }
 
 .players { border-collapse: collapse; width: 100%; font-size: 0.9rem; }

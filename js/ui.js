@@ -366,6 +366,16 @@ window.addEventListener('popstate', () => {
   if (canUndoHere()) act({ t: 'undo' });
   else history.back();
 });
+$('copylog').addEventListener('click', async () => {
+  const text = [`Crossfire, seed ${game.seed}`, ...game.log].join('\n');
+  try { await navigator.clipboard.writeText(text); toast('Log copied'); }
+  catch {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    document.body.appendChild(ta); ta.select();
+    toast(document.execCommand('copy') ? 'Log copied' : 'Could not copy the log');
+    ta.remove();
+  }
+});
 $('newgame').addEventListener('click', () => { if (!busy) restart(); });
 $('restart-seed').addEventListener('click', () => { if (!busy) restart(+$('seed').value | 0); });
 $('intent').addEventListener('change', () => render());
