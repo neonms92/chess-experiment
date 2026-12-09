@@ -531,6 +531,8 @@ function resolveArmy(game, plans) {
     }
   }
 
+  if (game.over) return; // the red king fell: nothing else moves this turn
+
   let pending = [...plans.filter((m) => !m.capture), ...fallback].sort((a, b) => a.piece.id - b.piece.id);
   const free = (m) => !occupant(m.x, m.y) && pathClear(m.piece, m.x, m.y);
   for (;;) {

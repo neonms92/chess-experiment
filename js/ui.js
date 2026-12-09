@@ -267,8 +267,10 @@ async function playEvents(events, moveMs) {
       const el = pieceEls.get(e.id);
       if (!el) continue;
       const strobe = e.captured && isColored(e.captured.side);
-      await glide(el, e.from, e.to, moveMs, strobe);
+      const final = e.captured && CONFIG.losingPieces.includes(e.captured.side);
+      await glide(el, e.from, e.to, final ? A.finalCaptureMs : moveMs, strobe);
       if (e.captured) burst(e.captured);
+      if (final) break; // the game is over: nothing after this capture plays
     } else if (e.t === 'promote') {
       const el = pieceEls.get(e.id);
       if (el) { setGlyph(el, e); await popIn(el); }
