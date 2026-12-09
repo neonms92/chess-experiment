@@ -106,3 +106,29 @@ test('room codes are readable', () => {
   for (let i = 0; i < 50; i++) assert.match(randomRoom(), /^[A-HJ-NP-Z2-9]{5}$/);
   assert.deepEqual(COLORS, ['red', 'blue', 'yellow', 'green']);
 });
+
+test('the history (start + standing moves, undone ones dropped) rebuilds every frame exactly', () => {
+  let s = 99;
+  const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const t = new Table(newGame(31));
+  const seen = [{ state: cloneGame(t.game) }];
+  for (let i = 0; i < 400 && !t.game.over; i++) {
+    if (t.undo.length && rnd() < 0.2) { t.apply({ t: 'undo' }); seen.pop(); continue; }
+    const ms = legalPlayerMoves(t.game);
+    const m = ms[Math.floor(rnd() * ms.length)];
+    const res = t.apply(m ? { t: 'move', x: m.x, y: m.y } : { t: 'pass' });
+    assert.ok(!res.error, res.error);
+    assert.deepEqual(res.move, t.moves[t.moves.length - 1]);
+    seen.push(...res.frames);
+  }
+  const sync = t.sync();
+  assert.deepEqual(sync.history.moves, t.moves);
+  const { table, frames } = Table.fromHistory(sync.history.start, sync.history.moves);
+  assert.deepEqual(table.game, t.game);
+  assert.deepEqual(table.info().undo, t.info().undo);
+  assert.equal(frames.length, seen.length);
+  assert.deepEqual(frames.map((f) => f.state), seen.map((f) => f.state));
+  assert.deepEqual(frames.map((f) => !!f.enemy), seen.map((f) => !!f.enemy));
+  t.reset(newGame(5));
+  assert.deepEqual(t.sync().history.moves, []);
+});

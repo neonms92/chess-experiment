@@ -50,6 +50,21 @@ let latest = null;   // the state at the end of the last message (what a solo ga
 // over the player can step through it; replay = { i, playing } is where they are.
 let record = [];
 let replay = null;
+let hist = null;        // { start, moves }: the game's history as the table keeps it (see Table.history)
+let newGameWaiting = false; // guest who was replaying when the host started a new game: offered a Join button
+// Every state of the game from its history (a player joining mid-game gets the history so they
+// can replay all of it). Falls back to just the current state if the history doesn't lead there.
+function rebuildRecord(h, state) {
+  if (!h) return [{ state }];
+  try {
+    const { frames } = Table.fromHistory(h.start, h.moves);
+    if (JSON.stringify(frames[frames.length - 1].state) === JSON.stringify(state)) return frames;
+    console.warn('history does not match the game; replay starts here');
+  } catch (e) { console.warn(e); }
+  hist = null;
+  return [{ state }];
+}
+
 const ended = () => record.length > 1 && record[record.length - 1].state.over;
 const replayEnd = () => record.length - 1;
 const inReplay = () => !!replay && replay.i < replayEnd();
@@ -99,12 +114,21 @@ function show(msg) {
       replay = null;
       showState(record[replayEnd()].state);
     }
-    if (msg.t === 'play') { record.push(...msg.frames); await playFrames(msg.frames); }
-    else if (msg.t === 'undo') {
+    if (msg.t === 'play') {
+      record.push(...msg.frames);
+      if (hist) hist.moves.push(msg.move);
+      await playFrames(msg.frames);
+    } else if (msg.t === 'undo') {
       // Undo only reaches back through player moves, and each one made exactly one frame.
       if (record.length > 1) record.pop(); else record = [{ state: msg.state }];
+      if (hist) hist.moves.pop();
       await showUndo(msg.state);
-    } else { record = [{ state: msg.state }]; showState(msg.state); }
+    } else {
+      newGameWaiting = false;
+      hist = msg.history || (msg.t === 'reset' ? { start: msg.state, moves: [] } : null);
+      record = rebuildRecord(hist, msg.state);
+      showState(msg.state);
+    }
     undoInfo = { undo: msg.undo, undoColor: msg.undoColor, v: msg.v };
   });
 }
@@ -652,11 +676,13 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
       `<button id="replay-play"></button>` +
       `<button id="replay-fwd" title="Step forward" aria-label="Step forward">⏭︎</button>` +
       `<span id="replay-pos" class="replay-pos"></span></div>` +
-      `<button id="gameover-new">New game</button>`;
+      (newGameWaiting ? `<div class="newprompt">The host started a new game. <button id="join-new">Join it</button></div>`
+        : role === 'guest' ? `<small>The host can start a new game.</small>` : `<button id="gameover-new">New game</button>`);
     if (over.dataset.html !== html) {
       over.innerHTML = html;
       over.dataset.html = html;
-      $('gameover-new').onclick = () => newGameClick();
+      if ($('gameover-new')) $('gameover-new').onclick = () => newGameClick();
+      if ($('join-new')) $('join-new').onclick = () => { if (net && role === 'guest') net.send({ t: 'resync' }); };
       $('replay-back').onclick = () => replayButton(-1);
       $('replay-fwd').onclick = () => replayButton(1);
       $('replay-play').onclick = () => replayPlay();
@@ -741,6 +767,14 @@ function goSolo(text) {
   net = null;
   if (role === 'guest') {
     table = new Table(cloneGame(latest || game));
+    // Keep the history (for undo and replay) when it still leads to this position.
+    if (hist && !newGameWaiting) {
+      try {
+        const t = Table.fromHistory(hist.start, hist.moves).table;
+        if (JSON.stringify(t.game) === JSON.stringify(table.game)) table = t;
+      } catch (e) { console.warn(e); }
+    }
+    newGameWaiting = false;
     undoInfo = { ...table.info() };
   }
   role = 'solo';
@@ -771,6 +805,7 @@ async function host() {
       if (p) toast(`${p.name} left`);
     };
     net.onClientData = (key, c, m) => {
+      if (m && m.t === 'resync') { net.sendTo(key, table.sync()); return; }
       if (!m || m.t !== 'req') return;
       const res = table.apply(m.action, colorsOf(key));
       if (res.error) net.sendTo(key, { t: 'nack', reason: res.error });
@@ -805,7 +840,14 @@ async function join(code) {
     if (!m || role === 'solo' && m.t !== 'sync' && m.t !== 'roster') return;
     if (m.t === 'roster') { roster = m.players; render(); return; }
     if (m.t === 'nack') { waiting = false; toast(m.reason); render(); return; }
-    if (['play', 'undo', 'reset', 'sync'].includes(m.t)) { waiting = false; show(m); }
+    if (['play', 'undo', 'reset', 'sync'].includes(m.t)) {
+      // The host started a new game while this player was replaying the last one: let them finish
+      // and offer a Join button (it asks the host for the game as it stands). Others just join.
+      if (m.t === 'reset' && replay && !newGameWaiting) { newGameWaiting = true; toast('The host started a new game'); render(); return; }
+      if (newGameWaiting && m.t !== 'sync') return;
+      waiting = false;
+      show(m);
+    }
   };
   net.onLost = () => { if (role === 'guest') goSolo('The host left. You are playing on your own from here.'); };
   role = 'guest'; // messages may arrive as soon as the connection opens
@@ -842,6 +884,7 @@ window.crossfire = {
   get game() { return game; },
   get role() { return role; },
   get busy() { return busy; },
+  get replayFrames() { return record.length; },
   load(state) {
     if (role === 'guest') return;
     const g = newGame(game.seed);
