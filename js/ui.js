@@ -42,7 +42,7 @@ let net = null;
 let room = '';
 let roster = [];     // [{ id, name, host, colors: [...] }], the host's list, mirrored to guests
 let waiting = false; // guest: a request is on its way to the host
-let undoInfo = { undo: 0, undoColor: null, v: 0 };
+let undoInfo = { undo: 0, undoColor: null, undoAt: null, v: 0 };
 let latest = null;   // the state at the end of the last message (what a solo game resumes from)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -80,7 +80,7 @@ function show(msg) {
     if (msg.t === 'play') await playFrames(msg.frames);
     else if (msg.t === 'undo') await showUndo(msg.state);
     else showState(msg.state);
-    undoInfo = { undo: msg.undo, undoColor: msg.undoColor, v: msg.v };
+    undoInfo = { undo: msg.undo, undoColor: msg.undoColor, undoAt: msg.undoAt || null, v: msg.v };
   }).catch((e) => console.error(e)).then(() => {
     if (--queued === 0) { busy = false; render(); }
   });
@@ -337,12 +337,13 @@ async function showUndo(prev) {
 // ---------- input ----------
 function onSquare(x, y) {
   if (busy || waiting || game.over || game.awaitingEnemy) return;
-  if (!mayMove(currentPlayer(game))) return;
+  if (!mayMove(currentPlayer(game))) { if (isUndoTap(x, y)) act({ t: 'undo' }); return; }
   // A boxed-in player can tap their own piece to pass.
   const me = playerPiece(game, currentPlayer(game));
   if (me && me.x === x && me.y === y && !legalPlayerMoves(game).length && canPass(game)) { act({ t: 'pass' }); return; }
-  if (!legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) return;
-  act({ t: 'move', x, y });
+  if (legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) { act({ t: 'move', x, y }); return; }
+  // Tapping the piece that made the last move (or pass) takes it back.
+  if (isUndoTap(x, y)) act({ t: 'undo' });
 }
 
 $('pass').addEventListener('click', () => { if (!busy && canPass(game)) act({ t: 'pass' }); });
@@ -352,6 +353,7 @@ $('undo').addEventListener('click', () => { if (!busy && undoInfo.undo) act({ t:
 // entry sits on top; Back pops it and we undo instead of leaving. With nothing to undo,
 // Back carries on as normal.
 const canUndoHere = () => !!undoInfo.undo && mayMove(undoInfo.undoColor);
+const isUndoTap = (x, y) => canUndoHere() && !!undoInfo.undoAt && undoInfo.undoAt.x === x && undoInfo.undoAt.y === y;
 function syncBackGuard() {
   if (canUndoHere() && !(history.state && history.state.crossfireUndo)) {
     history.pushState({ crossfireUndo: true }, '', location.href);
@@ -417,6 +419,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     el.classList.toggle('capture', !!(mv && mv.capture));
     el.classList.toggle('swap', !!(mv && mv.swap));
     el.classList.toggle('active-piece', !!(idle && me && me.x === x && me.y === y));
+    el.classList.toggle('undoable', !!(idle && !waiting && !mv && isUndoTap(x, y)));
     el.classList.toggle('threat', threatened.has(x + ',' + y));
     el.classList.toggle('lastmove', lastEnemySquares.has(x + ',' + y));
   }

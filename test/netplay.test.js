@@ -14,6 +14,8 @@ test('a move by the right color plays and can be undone by that color', () => {
   assert.equal(res.frames.length, 1);
   assert.equal(res.undo, 1);
   assert.equal(res.undoColor, 'red');
+  const red = res.frames[0].state.pieces.find((p) => p.side === 'red');
+  assert.deepEqual(res.undoAt, { x: red.x, y: red.y });
   assert.equal(currentPlayer(t.game), 'blue');
 
   assert.match(t.apply({ t: 'undo' }, new Set(['blue'])).error, /undo/);
@@ -100,6 +102,7 @@ test('pass is allowed only when the engine allows it', () => {
   const res = t.apply({ t: 'pass' }, new Set(['red']));
   assert.equal(res.t, 'play');
   assert.equal(res.undoColor, 'red');
+  assert.deepEqual(res.undoAt, { x: 0, y: 0 }); // the piece that passed, so tapping it undoes the pass
 });
 
 test('room codes are readable', () => {
