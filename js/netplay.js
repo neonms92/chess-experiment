@@ -16,7 +16,7 @@ export class Table {
   constructor(game) {
     this.game = game;
     this.undo = []; // [{ state, color, at }]: the game before each player action this round;
-                    // at = where that player's piece ended up if it moved (null for a pass)
+                    // at = where that player's piece is afterwards (tap it to undo), null if it has none
     this.v = 0;     // bumped by every change, so a request made against an old position is refused
   }
 
@@ -78,8 +78,8 @@ export class Table {
       frames.push({ state: cloneGame(g), enemy: true });
       this.undo = []; // undo only reaches back to the last enemy turn
     } else {
-      const was = playerPiece(before, color), now = playerPiece(g, color);
-      const at = now && (!was || was.x !== now.x || was.y !== now.y) ? { x: now.x, y: now.y } : null;
+      const now = playerPiece(g, color);
+      const at = now ? { x: now.x, y: now.y } : null;
       this.undo.push({ state: before, color, at });
     }
     this.v++;

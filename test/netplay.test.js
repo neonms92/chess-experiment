@@ -102,7 +102,7 @@ test('pass is allowed only when the engine allows it', () => {
   const res = t.apply({ t: 'pass' }, new Set(['red']));
   assert.equal(res.t, 'play');
   assert.equal(res.undoColor, 'red');
-  assert.equal(res.undoAt, null); // a pass moved nothing, so there is no piece to tap
+  assert.deepEqual(res.undoAt, { x: 0, y: 0 }); // the piece that passed, so tapping it undoes the pass
 });
 
 test('room codes are readable', () => {

@@ -52,7 +52,7 @@ For testing: `?signal=127.0.0.1:9000` points at a local PeerServer (`npx peerjs 
 - Stats per player: captures, points, defends (each time an enemy moves wishing it could have taken
   a piece this player was guarding), and times lost.
 - Undo goes back through every move of the current round, until the enemies move. Tapping the
-  piece that made the last move undoes it too.
+  piece that made the last move (or pass) undoes it too.
 
 ## Tuning
 

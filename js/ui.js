@@ -342,7 +342,7 @@ function onSquare(x, y) {
   const me = playerPiece(game, currentPlayer(game));
   if (me && me.x === x && me.y === y && !legalPlayerMoves(game).length && canPass(game)) { act({ t: 'pass' }); return; }
   if (legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) { act({ t: 'move', x, y }); return; }
-  // Tapping the piece that made the last move takes that move back.
+  // Tapping the piece that made the last move (or pass) takes it back.
   if (isUndoTap(x, y)) act({ t: 'undo' });
 }
 
