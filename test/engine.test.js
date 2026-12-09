@@ -291,6 +291,28 @@ test('capturing the red king ends the game', () => {
   assert.equal(g.over, true);
 });
 
+test('once the red king is captured, no other enemy piece moves', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 3, y: 3 },
+    { side: 'white', type: 'P', x: 2, y: 2 },
+    { side: 'white', type: 'R', x: 0, y: 7 },
+    { side: 'white', type: 'N', x: 6, y: 0 },
+    { side: 'black', type: 'N', x: 7, y: 0 },
+    { side: 'black', type: 'P', x: 7, y: 5 },
+  ]);
+  const before = g.pieces.map((p) => ({ ...p }));
+  g.awaitingEnemy = true; runEnemyTurn(g);
+  assert.equal(g.over, true);
+  const moves = g.events.filter((e) => e.t === 'move');
+  assert.equal(moves.length, 1);
+  assert.equal(moves[0].captured.side, 'red');
+  for (const p of g.pieces) if (p.id !== moves[0].id) {
+    const b = before.find((q) => q.id === p.id);
+    assert.deepEqual([p.x, p.y], [b.x, b.y]);
+  }
+  assert.equal(g.events.at(-1), moves[0]);
+});
+
 test('two enemies chasing one target: cheaper attacker takes it, the other moves elsewhere', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 7, y: 7 },

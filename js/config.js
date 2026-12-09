@@ -92,6 +92,7 @@ export const CONFIG = {
 
   animation: {
     moveMs: 500,          // each piece glides for this long, one after another
+    finalCaptureMs: 1500, // the capture that ends the game (red king taken) glides this slowly
     enemyTurnMaxMs: 6000, // if an enemy turn has many moves, speed each one up to fit this total
     dustParticles: 14,    // particles left behind by each captured piece
     maxDustMarks: 250,    // oldest dust is cleared past this many captures
