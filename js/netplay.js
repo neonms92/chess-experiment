@@ -7,7 +7,7 @@
 
 import { PLAYER_ORDER } from './config.js';
 import {
-  legalPlayerMoves, playerMove, passTurn, runEnemyTurn, canPass, currentPlayer, cloneGame,
+  legalPlayerMoves, playerMove, passTurn, runEnemyTurn, canPass, currentPlayer, cloneGame, playerPiece,
 } from './engine.js';
 
 export const COLORS = PLAYER_ORDER;
@@ -15,7 +15,8 @@ export const COLORS = PLAYER_ORDER;
 export class Table {
   constructor(game) {
     this.game = game;
-    this.undo = []; // [{ state, color }]: the game before each player action this round
+    this.undo = []; // [{ state, color, at }]: the game before each player action this round;
+                    // at = where that player's piece is afterwards (tap it to undo), null if it has none
     this.v = 0;     // bumped by every change, so a request made against an old position is refused
     // The whole game so far, for replays: where it began and every move still standing (undone ones
     // are dropped). The engine is deterministic, so replaying these rebuilds every state exactly.
@@ -42,7 +43,7 @@ export class Table {
 
   info() {
     const top = this.undo[this.undo.length - 1];
-    return { undo: this.undo.length, undoColor: top ? top.color : null, v: this.v };
+    return { undo: this.undo.length, undoColor: top ? top.color : null, undoAt: top ? top.at : null, v: this.v };
   }
 
   /** The current position, for a player who just joined. */
@@ -103,7 +104,9 @@ export class Table {
       frames.push({ state: cloneGame(g), enemy: true });
       this.undo = []; // undo only reaches back to the last enemy turn
     } else {
-      this.undo.push({ state: before, color });
+      const now = playerPiece(g, color);
+      const at = now ? { x: now.x, y: now.y } : null;
+      this.undo.push({ state: before, color, at });
     }
     this.v++;
     return { t: 'play', color, move, frames, ...this.info() };

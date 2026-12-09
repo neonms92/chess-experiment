@@ -42,7 +42,7 @@ let net = null;
 let room = '';
 let roster = [];     // [{ id, name, host, colors: [...] }], the host's list, mirrored to guests
 let waiting = false; // guest: a request is on its way to the host
-let undoInfo = { undo: 0, undoColor: null, v: 0 };
+let undoInfo = { undo: 0, undoColor: null, undoAt: null, v: 0 };
 let latest = null;   // the state at the end of the last message (what a solo game resumes from)
 
 // Replay. record holds every state this screen has shown since the game began (or since it
@@ -129,7 +129,7 @@ function show(msg) {
       record = rebuildRecord(hist, msg.state);
       showState(msg.state);
     }
-    undoInfo = { undo: msg.undo, undoColor: msg.undoColor, v: msg.v };
+    undoInfo = { undo: msg.undo, undoColor: msg.undoColor, undoAt: msg.undoAt || null, v: msg.v };
   });
 }
 
@@ -284,18 +284,13 @@ function showFloater(side) {
 }
 
 // ---------- animation ----------
-function glide(el, from, to, ms, strobe) {
+function glide(el, from, to, ms) {
   const dx = (to.x - from.x) * 100, dy = -(to.y - from.y) * 100;
   place(el, from.x, from.y);
   el.style.zIndex = 5;
-  const glyph = el.firstElementChild;
-  const flash = strobe && glyph.animate(
-    [{ opacity: 1, filter: 'brightness(1)' }, { opacity: 0.15, filter: 'brightness(2.5)' }, { opacity: 1, filter: 'brightness(1)' }],
-    { duration: 90, iterations: Infinity });
   const anim = el.animate([{ transform: 'translate(0, 0)' }, { transform: `translate(${dx}%, ${dy}%)` }],
     { duration: ms, easing: 'ease-in-out' });
   return anim.finished.then(() => {
-    if (flash) flash.cancel();
     place(el, to.x, to.y);
     el.style.zIndex = '';
   });
@@ -313,8 +308,8 @@ async function playEvents(events, moveMs) {
     if (e.t === 'move') {
       const el = pieceEls.get(e.id);
       if (!el) continue;
-      const strobe = e.captured && isColored(e.captured.side);
-      await glide(el, e.from, e.to, moveMs, strobe);
+      if (isArmy(e.side)) setTint(e.side);
+      await glide(el, e.from, e.to, moveMs);
       if (e.captured) burst(e.captured);
     } else if (e.t === 'promote') {
       const el = pieceEls.get(e.id);
@@ -325,7 +320,7 @@ async function playEvents(events, moveMs) {
     } else if (e.t === 'vanish') {
       dropPiece(e.id);
     } else if (e.t === 'swap') {
-      await Promise.all(e.moves.map((m) => { const el = pieceEls.get(m.id); return el ? glide(el, m.from, m.to, moveMs, false) : null; }));
+      await Promise.all(e.moves.map((m) => { const el = pieceEls.get(m.id); return el ? glide(el, m.from, m.to, moveMs) : null; }));
     } else if (e.t === 'drop') {
       const from = floaterEl && floaterEl.getBoundingClientRect();
       removeFloater();
@@ -445,12 +440,13 @@ async function showUndo(prev) {
 // ---------- input ----------
 function onSquare(x, y) {
   if (busy || waiting || game.over || game.awaitingEnemy || replay) return;
-  if (!mayMove(currentPlayer(game))) return;
+  if (!mayMove(currentPlayer(game))) { if (isUndoTap(x, y)) act({ t: 'undo' }); return; }
   // A boxed-in player can tap their own piece to pass.
   const me = playerPiece(game, currentPlayer(game));
   if (me && me.x === x && me.y === y && !legalPlayerMoves(game).length && canPass(game)) { act({ t: 'pass' }); return; }
-  if (!legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) return;
-  act({ t: 'move', x, y });
+  if (legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) { act({ t: 'move', x, y }); return; }
+  // Tapping the piece that made the last move (or pass) takes it back.
+  if (isUndoTap(x, y)) act({ t: 'undo' });
 }
 
 $('pass').addEventListener('click', () => { if (!busy && canPass(game)) act({ t: 'pass' }); });
@@ -460,6 +456,7 @@ $('undo').addEventListener('click', () => { if (!busy && undoInfo.undo) act({ t:
 // entry sits on top; Back pops it and we undo instead of leaving. With nothing to undo,
 // Back carries on as normal.
 const canUndoHere = () => !!undoInfo.undo && mayMove(undoInfo.undoColor);
+const isUndoTap = (x, y) => canUndoHere() && !!undoInfo.undoAt && undoInfo.undoAt.x === x && undoInfo.undoAt.y === y;
 function syncBackGuard() {
   if (canUndoHere() && !(history.state && history.state.crossfireUndo)) {
     history.pushState({ crossfireUndo: true }, '', location.href);
@@ -505,6 +502,18 @@ $('showdust').addEventListener('change', () => {
 });
 applyDust();
 $('defense').addEventListener('change', () => render());
+// Background tint toward whoever's turn it is: off by default, remembered across visits.
+const TINT_KEY = 'crossfire.turnTint';
+try { if (localStorage.getItem(TINT_KEY) === '1') $('turntint').checked = true; } catch (e) { /* storage blocked */ }
+const applyTint = () => document.body.classList.toggle('tint', $('turntint').checked);
+$('turntint').addEventListener('change', () => {
+  try { localStorage.setItem(TINT_KEY, $('turntint').checked ? '1' : '0'); } catch (e) { /* storage blocked */ }
+  applyTint();
+});
+applyTint();
+function setTint(side) {
+  if (side) document.body.dataset.turn = side; else delete document.body.dataset.turn;
+}
 
 // ---------- render ----------
 function render({ piecesToo = true, hideArrows = false } = {}) {
@@ -533,6 +542,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     el.classList.toggle('capture', !!(mv && mv.capture));
     el.classList.toggle('swap', !!(mv && mv.swap));
     el.classList.toggle('active-piece', !!(idle && me && me.x === x && me.y === y));
+    el.classList.toggle('undoable', !!(idle && !waiting && !mv && isUndoTap(x, y)));
     el.classList.toggle('threat', threatened.has(x + ',' + y));
     el.classList.toggle('lastmove', lastEnemySquares.has(x + ',' + y));
   }
@@ -629,6 +639,10 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   if (dropping) showFloater(cur); else if (!busy) removeFloater();
   const turnEl = $('turn');
   turnEl.className = 'turn ' + (game.over || game.awaitingEnemy || enemyAnimating || cur === undefined ? '' : cur);
+  // During enemy playback the moving army sets the tint (see playEvents).
+  if (game.over) setTint(null);
+  else if (game.awaitingEnemy && !enemyAnimating) setTint('white');
+  else if (!enemyAnimating && cur !== undefined) setTint(cur);
   const curName = cur === undefined ? '' : CONFIG.players.find((p) => p.id === cur).name;
   const others = cur === undefined ? [] : controllers(cur);
   turnEl.textContent = enemyAnimating || game.awaitingEnemy ? 'White, then black, are moving…'
