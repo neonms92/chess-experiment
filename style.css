@@ -156,3 +156,8 @@ header .netbtn { grid-row: span 2; }
 .pc .qturns { position: absolute; right: 6%; top: 4%; min-width: 1.3em; height: 1.3em; border-radius: 50%; background: #f4d03f; color: #222;
   font-size: max(10px, min(2.6vw, 15px)); font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #222; }
 .turn.hidden { display: none; }
+.replay { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.replay .label { color: var(--muted); margin-right: 2px; }
+.gameover .replay button { margin-top: 0; min-width: 40px; padding: 5px 10px; }
+.replay button.playing { border-color: #5fd07b; }
+.replay-pos { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
