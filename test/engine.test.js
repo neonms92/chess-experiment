@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newGame, playerMove, passTurn, runEnemyTurn, planArmyMoves, enemyPhase, legalPlayerMoves, currentPlayer, spawnPhase,
-  previewEnemyMoves, defenseLinks, coloredThreats,
+  previewEnemyMoves, defenseLinks, defenseLineVisible, coloredThreats,
 } from '../js/engine.js';
 
 const planFor = (g, army) => planArmyMoves(g, army).plans;
@@ -522,4 +522,27 @@ test('an army king taken by the other army brings its whole army down, with no p
   enemyPhase(g);
   assert.equal(g.pieces.filter((p) => p.side === 'black').length, 0);
   assert.equal(Object.values(g.stats).reduce((a, s) => a + s.captures, 0), 0);
+});
+
+test('knight and pawn defense lines wait until their player has moved this round', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'black', type: 'R', x: 3, y: 6 },
+    { side: 'yellow', type: 'B', x: 3, y: 3 }, // d4, threatened by the rook
+    { side: 'green', type: 'N', x: 1, y: 2 }, // b3 guards d4
+    { side: 'blue', type: 'P', x: 2, y: 2 }, // c3 guards d4
+    { side: 'red', type: 'R', x: 0, y: 3 }, // a4 guards d4 (a rook: always shown)
+  ]);
+  const visible = () => defenseLinks(g).filter((l) => defenseLineVisible(g, l)).map((l) => l.defender.side).sort();
+  assert.deepEqual(defenseLinks(g).map((l) => l.defender.side).sort(), ['blue', 'green', 'red']);
+  g.turnIdx = 0; // red to move: knight and pawn lines hidden
+  assert.deepEqual(visible(), ['red']);
+  g.turnIdx = 1; // blue to move: blue's pawn hasn't moved yet
+  assert.deepEqual(visible(), ['red']);
+  g.turnIdx = 2; // blue's turn is over
+  assert.deepEqual(visible(), ['blue', 'red']);
+  g.turnIdx = 3; // green to move
+  assert.deepEqual(visible(), ['blue', 'red']);
+  g.awaitingEnemy = true; // everyone has moved
+  assert.deepEqual(visible(), ['blue', 'green', 'red']);
 });

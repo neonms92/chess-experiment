@@ -1,7 +1,7 @@
 import { CONFIG, PLAYER_ORDER } from './config.js';
 import {
   newGame, legalPlayerMoves, playerMove, passTurn, runEnemyTurn, previewEnemyMoves,
-  currentPlayer, playerPiece, canPass, isDropping, defenseLinks, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
+  currentPlayer, playerPiece, canPass, isDropping, defenseLinks, defenseLineVisible, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
   spawnRate, averageSpawnValue, cloneGame, sqName,
 } from './engine.js';
 import { Table, COLORS, randomRoom, rosterMessage } from './netplay.js';
@@ -604,7 +604,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   // color, drawn under the pieces. When two pieces guard each other, each line shifts to its own
   // side so both stay visible.
   if (idle && $('defense').checked) {
-    const shown = links.filter((l) => showFx(l.target));
+    const shown = links.filter((l) => showFx(l.target) && defenseLineVisible(game, l));
     const key = (a, b) => a.id + '>' + b.id;
     const have = new Set(shown.map((l) => key(l.defender, l.target)));
     for (const { defender: d, target: t } of shown) {
