@@ -67,6 +67,23 @@ test('en passant: a white pawn takes a green pawn that just double-stepped, show
   assert.deepEqual(g.pieces.filter((p) => p.side === 'white').map((p) => [p.x, p.y]), [[4, 2]]);
 });
 
+test('en passant from behind (R32 report): white e1 takes green f1-f3 on f2, and the log names both squares', () => {
+  // Seed 77750365, round 32: green dropped in on f1, then double-stepped to f3 past a white pawn on e1.
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 2, y: 6 },
+    { side: 'green', type: 'P', x: 5, y: 0 },
+    { side: 'white', type: 'P', x: 4, y: 0, moved: true },
+  ]);
+  g.turnIdx = 3;
+  assert.ok(playerMove(g, 5, 2));
+  const arrow = previewEnemyMoves(g).find((e) => e.side === 'white');
+  assert.deepEqual([arrow.from, arrow.to, arrow.captured.side], [{ x: 4, y: 0 }, { x: 5, y: 1 }, 'green']);
+  runEnemyTurn(g);
+  assert.ok(!g.pieces.some((p) => p.side === 'green'));
+  assert.deepEqual(g.pieces.filter((p) => p.side === 'white' && p.x === 5).map((p) => [p.x, p.y]), [[5, 1]]);
+  assert.ok(g.log.includes('R1: white pawn takes green pawn on f3 en passant, landing on f2'), g.log.join('\n'));
+  assert.deepEqual(g.dust.filter((d) => d.side === 'green').map((d) => [d.x, d.y]), [[5, 2]]);
+});
 test('en passant window closes once the double-stepper has moved on', () => {
   const g = emptyGame([
     { side: 'red', type: 'K', x: 7, y: 7 },

@@ -45,7 +45,9 @@ For testing: `?signal=127.0.0.1:9000` points at a local PeerServer (`npx peerjs 
 - Otherwise pawns push forward and other pieces close in on the nearest colored piece.
   Enemy pawns that cross the board become queens.
 - Any pawn may move two squares on its first move. A hostile pawn can then take it en passant, on the
-  square it skipped, until the double-stepper's side moves again.
+  square it skipped, until the double-stepper's side moves again. Army pawns march sideways, so a
+  white or black pawn can catch a colored pawn this way from beside the square it started on; the
+  log says "takes green pawn on f3 en passant, landing on f2".
 - The game ends when the red king is captured. Another captured player returns as a pawn of their
   color on rank 1 and becomes their original piece again on reaching rank 8.
 - From round 25 the armies can bring a king, more often as the game goes on. A player who takes an army's king takes that whole army.
