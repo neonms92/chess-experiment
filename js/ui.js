@@ -32,6 +32,7 @@ let game;            // what this screen shows (a copy; never the table's own ob
 let table;           // solo and host: the authoritative game. Guests have none.
 let busy = false;    // animations are playing
 let enemyAnimating = false;
+let armyMoving = 'white'; // which army's moves are playing, for the turn banner
 let lastEnemySquares = new Set();
 const pieceEls = new Map(); // piece id -> element
 const dustEls = new Map(); // dust seed -> <g>
@@ -307,7 +308,7 @@ async function playEvents(events, moveMs) {
     if (e.t === 'move') {
       const el = pieceEls.get(e.id);
       if (!el) continue;
-      if (isArmy(e.side)) setTint(e.side);
+      if (isArmy(e.side)) { setTint(e.side); showArmyTurn(e.side); }
       const final = e.captured && CONFIG.losingPieces.includes(e.captured.side);
       await glide(el, e.from, e.to, final ? A.finalCaptureMs : moveMs);
       if (e.captured) burst(e.captured);
@@ -354,6 +355,7 @@ async function playFrame(f) {
       const moves = game.events.filter((e) => e.t === 'move').length;
       const per = Math.min(A.moveMs, moves ? A.enemyTurnMaxMs / moves : A.moveMs);
       enemyAnimating = true;
+      armyMoving = 'white';
       render({ piecesToo: false, hideArrows: true });
       await playEvents(game.events, per);
       enemyAnimating = false;
@@ -516,6 +518,15 @@ $('turntint').addEventListener('change', () => {
   applyTint();
 });
 applyTint();
+const armyTurnText = (side) => (side === 'black' ? "Black's turn" : "White's turn");
+// While an army's moves play, the banner names that army.
+function showArmyTurn(side) {
+  if (armyMoving === side) return;
+  armyMoving = side;
+  const el = $('turn');
+  el.textContent = armyTurnText(side);
+  el.className = 'turn ' + side + (el.classList.contains('hidden') ? ' hidden' : '');
+}
 function setTint(side) {
   if (side) document.body.dataset.turn = side; else delete document.body.dataset.turn;
 }
@@ -639,14 +650,14 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   const dropping = idle && cur !== undefined && isDropping(game, cur);
   if (dropping) showFloater(cur); else if (!busy) removeFloater();
   const turnEl = $('turn');
-  turnEl.className = 'turn ' + (game.over || game.awaitingEnemy || enemyAnimating || cur === undefined ? '' : cur);
+  turnEl.className = 'turn ' + (game.over ? '' : enemyAnimating ? armyMoving : game.awaitingEnemy ? 'white' : cur === undefined ? '' : cur);
   // During enemy playback the moving army sets the tint (see playEvents).
   if (game.over) setTint(null);
   else if (game.awaitingEnemy && !enemyAnimating) setTint('white');
   else if (!enemyAnimating && cur !== undefined) setTint(cur);
   const curName = cur === undefined ? '' : CONFIG.players.find((p) => p.id === cur).name;
   const others = cur === undefined ? [] : controllers(cur);
-  turnEl.textContent = enemyAnimating || game.awaitingEnemy ? 'White, then black, are moving…'
+  turnEl.textContent = enemyAnimating ? armyTurnText(armyMoving) : game.awaitingEnemy ? armyTurnText('white')
     : game.over ? 'Game over'
     : busy || waiting ? '…'
     : !mayMove(cur) ? (others.length ? `${curName}'s turn: waiting for ${others.join(', ')}`
