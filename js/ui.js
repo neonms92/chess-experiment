@@ -445,7 +445,7 @@ function onSquare(x, y) {
   // A boxed-in player can tap their own piece to pass.
   const me = playerPiece(game, currentPlayer(game));
   if (me && me.x === x && me.y === y && !legalPlayerMoves(game).length && canPass(game)) { act({ t: 'pass' }); return; }
-  if (legalPlayerMoves(game).some((m) => m.x === x && m.y === y && !m.swap)) { act({ t: 'move', x, y }); return; }
+  if (legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) { act({ t: 'move', x, y }); return; }
   // Tapping the piece that made the last move (or pass) takes it back.
   if (isUndoTap(x, y)) act({ t: 'undo' });
 }
@@ -494,7 +494,7 @@ function newGameClick(seed) {
   if (replay) replay.playing = false;
   restart(seed);
 }
-$('newgame').addEventListener('click', () => newGameClick());
+$('newgame').addEventListener('click', () => { $('setdlg').close(); newGameClick(); });
 $('intent').addEventListener('change', () => render());
 $('threats').addEventListener('change', () => render());
 // Dust on/off, remembered across visits.
@@ -538,9 +538,10 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
 
   for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
     const el = sqEl(x, y);
-    const mv = mine && moves.find((m) => m.x === x && m.y === y && !m.swap);
+    const mv = mine && moves.find((m) => m.x === x && m.y === y);
     el.classList.toggle('target', !!mv);
     el.classList.toggle('capture', !!(mv && mv.capture));
+    el.classList.toggle('swap', !!(mv && mv.swap));
     el.classList.toggle('active-piece', !!(idle && me && me.x === x && me.y === y));
     el.classList.toggle('undoable', !!(idle && !waiting && !mv && isUndoTap(x, y)));
     el.classList.toggle('threat', threatened.has(x + ',' + y));
@@ -794,7 +795,6 @@ function inviteLink() {
 function renderNet() {
   const live = role !== 'solo';
   $('netbtn').classList.toggle('live', live);
-  $('netbadge').textContent = role === 'host' ? `${room} · ${roster.length}` : role === 'guest' ? room : '';
   $('net-idle').hidden = live || !!net;
   $('net-live').hidden = !live;
   $('netname').disabled = live || !!net;

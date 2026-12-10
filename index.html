@@ -8,11 +8,11 @@
 </head>
 <body>
   <header>
-    <button id="netbtn" class="netbtn" title="Network play: host or join" aria-label="Network play"><span aria-hidden="true">📡</span><span id="netbadge" class="netbadge"></span></button>
     <h1>Crossfire Chess</h1>
     <div class="iconbtns">
       <button id="logbtn" class="iconbtn" title="Game log" aria-label="Game log"><span aria-hidden="true">📜</span></button>
       <button id="helpbtn" class="iconbtn" title="How to play" aria-label="How to play"><span aria-hidden="true">?</span></button>
+      <button id="netbtn" class="iconbtn netbtn" title="Network play: host or join" aria-label="Network play"><span aria-hidden="true">📡</span></button>
       <button id="setbtn" class="iconbtn" title="Settings" aria-label="Settings"><span aria-hidden="true">⚙︎</span></button>
     </div>
   </header>
@@ -36,6 +36,11 @@
     <aside class="panel">
       <div id="turn" class="turn"></div>
       <div id="gameover" class="gameover hidden"></div>
+      <div class="buttons">
+        <button id="pass">Pass turn</button>
+        <button id="undo">Undo</button>
+        <button id="castle" class="castle" type="button"></button>
+      </div>
       <div class="stats">
         <div><span class="label">Round</span><span id="round">1</span></div>
         <div title="Enemy pieces on the board"><span class="label">Enemies</span><span id="enemies">0</span></div>
@@ -47,17 +52,12 @@
         <tbody id="playerstats"></tbody>
         <tfoot><tr><td>Team</td><td id="captures">0</td><td id="points">0</td><td id="defends">0</td><td id="losses">0</td></tr></tfoot>
       </table>
-      <div class="buttons">
-        <button id="pass">Pass turn</button>
-        <button id="undo">Undo</button>
-        <button id="castle" class="castle" type="button"></button>
-        <button id="newgame">New game</button>
-      </div>
     </aside>
   </main>
   <dialog id="setdlg" class="dlg pagedlg">
     <form method="dialog" class="netclose"><button aria-label="Close">✕</button></form>
     <h2>⚙︎ Settings</h2>
+    <button id="newgame" class="newgame">New game</button>
     <label class="toggle"><input type="checkbox" id="intent" checked> Show what enemies will do next</label>
     <label class="toggle"><input type="checkbox" id="defense" checked> Show defense lines (teammates guarding a threatened piece)</label>
     <label class="toggle"><input type="checkbox" id="showdust" checked> Show dust from captured pieces</label>
