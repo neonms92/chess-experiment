@@ -575,6 +575,51 @@ export function defenseLineVisible(game, link) {
   return PLAYER_ORDER.indexOf(link.defender.side) < game.turnIdx;
 }
 
+// Everything the board shows about danger in a position, as plain data (ids and squares, no
+// piece objects), so it can be kept with a replay frame and drawn again later:
+//   panic:   colored pieces an enemy could really take (panic lines)
+//   sweat:   colored pieces under threat that a guard keeps safe (sweat drop)
+//   defense: { from, to, side } defense lines, in the defender's color
+//   intent:  the moves white and then black would make (the preview arrows)
+// Effects only show for players who have already moved this round (everyone, once the
+// enemies are about to move), or for the current player when they are boxed in.
+export function boardFx(game) {
+  const none = { panic: [], sweat: [], defense: [], intent: [] };
+  if (game.over) return none;
+  const moves = legalPlayerMoves(game);
+  const done = (side) => {
+    if (game.awaitingEnemy) return true;
+    const idx = PLAYER_ORDER.indexOf(side);
+    if (idx < game.turnIdx) return true;
+    return idx === game.turnIdx && !moves.length && canPass(game);
+  };
+  const at = (p) => ({ id: p.id, side: p.side, x: p.x, y: p.y });
+  const out = { panic: [], sweat: [], defense: [], intent: [] };
+  for (const th of coloredThreats(game).values()) {
+    if (!done(th.piece.side)) continue;
+    (th.danger ? out.panic : out.sweat).push(at(th.piece));
+  }
+  for (const l of defenseLinks(game)) {
+    if (!done(l.target.side) || !defenseLineVisible(game, l)) continue;
+    out.defense.push({ from: at(l.defender), to: at(l.target), side: l.defender.side });
+  }
+  out.intent = previewEnemyMoves(game).map((m) => ({ id: m.id, side: m.side, from: m.from, to: m.to, capture: !!m.captured }));
+  return out;
+}
+
+// The effects to draw on a board, given where they were worked out: marks on a piece that has
+// since moved or been taken are dropped (a stale mark would point at the wrong piece); intent
+// arrows stay, since they show what the enemies meant to do.
+export function fxOnBoard(fx, pieces) {
+  const here = (m) => pieces.some((p) => p.id === m.id && p.x === m.x && p.y === m.y);
+  return {
+    panic: fx.panic.filter(here),
+    sweat: fx.sweat.filter(here),
+    defense: fx.defense.filter((d) => here(d.from) && here(d.to)),
+    intent: fx.intent,
+  };
+}
+
 // Armies move one after another (white, then black), and within an army one piece at a
 // time. Before every move the army re-plans on the board as it stands, so each piece's
 // move is chosen from the position it actually moves in. A piece that cannot move yet

@@ -1,10 +1,10 @@
 import { CONFIG, PLAYER_ORDER } from './config.js';
 import {
   newGame, legalPlayerMoves, playerMove, passTurn, runEnemyTurn, previewEnemyMoves,
-  currentPlayer, playerPiece, canPass, isDropping, defenseLinks, defenseLineVisible, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
+  currentPlayer, playerPiece, canPass, isDropping, boardFx, buildGrid, attackedSquares, isArmy, isColored,
   spawnRate, averageSpawnValue, cloneGame, sqName,
 } from './engine.js';
-import { Table, COLORS, randomRoom, rosterMessage } from './netplay.js';
+import { Table, COLORS, randomRoom, rosterMessage, frameFx } from './netplay.js';
 import { Net } from './net.js';
 
 const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
@@ -69,6 +69,13 @@ function rebuildRecord(h, state) {
 const ended = () => record.length > 1 && record[record.length - 1].state.over;
 const replayEnd = () => record.length - 1;
 const inReplay = () => !!replay && replay.i < replayEnd();
+// Each frame's effects, worked out once (record entries are replaced, never changed, so this stays right).
+const fxCache = new WeakMap();
+function replayFx(i) {
+  const f = record[i];
+  if (!fxCache.has(f)) fxCache.set(f, frameFx(record, i));
+  return fxCache.get(f);
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -545,8 +552,6 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     for (const p of game.pieces) if (isArmy(p.side)) for (const s of attackedSquares(p, grid)) threatened.add(s.x + ',' + s.y);
   }
 
-  const threats = busy ? new Map() : coloredThreats(game);
-
   for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
     const el = sqEl(x, y);
     const mv = mine && moves.find((m) => m.x === x && m.y === y);
@@ -566,25 +571,14 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     syncDust();
   }
 
-  // Threat/defense effects only show for players who have already moved this round,
-  // or for the current player when they're boxed in and can only pass.
-  const showFx = (p) => {
-    const idx = PLAYER_ORDER.indexOf(p.side);
-    if (idx < game.turnIdx) return true;
-    return idx === game.turnIdx && !moves.length && canPass(game);
-  };
+  // Panic lines, sweat drops, defense lines and intent arrows (see boardFx). While playing they
+  // follow the live board; once the game is over, each replay frame shows them as they were then.
+  const fx = idle ? boardFx(game) : !busy && ended() && (viewing || game.over) ? replayFx(replay ? replay.i : replayEnd()) : null;
 
-  // Panic lines for colored pieces that can be taken; a sweat drop for guarded ones under threat.
   fxEl.innerHTML = '';
-  const links = idle ? defenseLinks(game) : [];
-  if (idle) {
-    // Threatened pieces that a guard keeps safe sweat; ones that can really be taken panic.
-    // danger = some attacker would really take it (a pawn ignores guards, or nobody guards it).
-    const guarded = new Set([...threats.values()].filter((th) => showFx(th.piece) && !th.danger).map((th) => th.piece));
-    for (const th of threats.values()) {
-      if (!showFx(th.piece)) continue;
-      if (guarded.has(th.piece)) continue;
-      const cx = th.piece.x + 0.5, cy = 7 - th.piece.y + 0.5;
+  if (fx) {
+    for (const t of fx.panic) {
+      const cx = t.x + 0.5, cy = 7 - t.y + 0.5;
       const g = document.createElementNS(SVGNS, 'g');
       g.setAttribute('class', 'panic');
       // Top fifth of a circle around the piece: 72 degrees centred straight up.
@@ -598,7 +592,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
       }
       fxEl.appendChild(g);
     }
-    for (const t of guarded) {
+    for (const t of fx.sweat) {
       const x = t.x + 0.2, y = 7 - t.y + 0.08, w = 0.13, h = 0.3;
       const g = document.createElementNS(SVGNS, 'g');
       g.setAttribute('class', 'sweat');
@@ -613,11 +607,10 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   // Defense lines: from each defender to the threatened teammate it protects, in the defender's
   // color, drawn under the pieces. When two pieces guard each other, each line shifts to its own
   // side so both stay visible.
-  if (idle && $('defense').checked) {
-    const shown = links.filter((l) => showFx(l.target) && defenseLineVisible(game, l));
+  if (fx && $('defense').checked) {
     const key = (a, b) => a.id + '>' + b.id;
-    const have = new Set(shown.map((l) => key(l.defender, l.target)));
-    for (const { defender: d, target: t } of shown) {
+    const have = new Set(fx.defense.map((l) => key(l.from, l.to)));
+    for (const { from: d, to: t, side } of fx.defense) {
       let x1 = d.x + 0.5, y1 = 7 - d.y + 0.5, x2 = t.x + 0.5, y2 = 7 - t.y + 0.5;
       const len = Math.hypot(x2 - x1, y2 - y1), k = 0.28 / len;
       if (have.has(key(t, d))) {
@@ -627,20 +620,20 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
       const line = document.createElementNS(SVGNS, 'line');
       line.setAttribute('x1', x1 + (x2 - x1) * k); line.setAttribute('y1', y1 + (y2 - y1) * k);
       line.setAttribute('x2', x2 - (x2 - x1) * k); line.setAttribute('y2', y2 - (y2 - y1) * k);
-      line.setAttribute('class', `defense ${d.side}`);
+      line.setAttribute('class', `defense ${side}`);
       linesEl.appendChild(line);
     }
   }
 
   // Enemy intent arrows: the moves white and then black would make if the board stayed as it is now.
-  if ($('intent').checked && idle && !hideArrows) {
-    for (const m of previewEnemyMoves(game)) {
+  if (fx && $('intent').checked && !hideArrows) {
+    for (const m of fx.intent) {
       const x1 = m.from.x + 0.5, y1 = 7 - m.from.y + 0.5, x2 = m.to.x + 0.5, y2 = 7 - m.to.y + 0.5;
       const len = Math.hypot(x2 - x1, y2 - y1), k = (len - 0.3) / len;
       const line = document.createElementNS(SVGNS, 'line');
       line.setAttribute('x1', x1); line.setAttribute('y1', y1);
       line.setAttribute('x2', x1 + (x2 - x1) * k); line.setAttribute('y2', y1 + (y2 - y1) * k);
-      line.setAttribute('class', `${m.side}${m.captured ? ' capture' : ''}`);
+      line.setAttribute('class', `${m.side}${m.capture ? ' capture' : ''}`);
       line.setAttribute('marker-end', `url(#head-${m.side})`);
       arrowsEl.appendChild(line);
     }

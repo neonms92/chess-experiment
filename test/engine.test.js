@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newGame, playerMove, passTurn, runEnemyTurn, planArmyMoves, enemyPhase, legalPlayerMoves, currentPlayer, spawnPhase,
-  previewEnemyMoves, defenseLinks, defenseLineVisible, coloredThreats,
+  previewEnemyMoves, defenseLinks, defenseLineVisible, coloredThreats, boardFx, fxOnBoard,
 } from '../js/engine.js';
 
 const planFor = (g, army) => planArmyMoves(g, army).plans;
@@ -545,4 +545,44 @@ test('knight and pawn defense lines wait until their player has moved this round
   assert.deepEqual(visible(), ['blue', 'red']);
   g.awaitingEnemy = true; // everyone has moved
   assert.deepEqual(visible(), ['blue', 'green', 'red']);
+});
+
+test('boardFx: panic, sweat, defense and intent as plain data, only for players who have moved', () => {
+  const g = emptyGame([
+    { side: 'red', type: 'K', x: 7, y: 7 },
+    { side: 'blue', type: 'R', x: 3, y: 0 },   // d1, guarded by yellow: sweats
+    { side: 'yellow', type: 'B', x: 4, y: 1 }, // e2 guards d1
+    { side: 'green', type: 'N', x: 0, y: 6 },  // a7, unguarded, attacked by the rook: panics
+    { side: 'white', type: 'R', x: 0, y: 0 },  // a1 attacks d1 and a6
+  ]);
+  g.turnIdx = 0; // red to move: nobody has moved yet, so no marks
+  let fx = boardFx(g);
+  assert.deepEqual([fx.panic, fx.sweat, fx.defense], [[], [], []]);
+  assert.ok(fx.intent.some((m) => m.side === 'white'));
+  g.turnIdx = 3; // green to move: red, blue and yellow are done
+  fx = boardFx(g);
+  assert.deepEqual(fx.sweat, [{ id: 2, side: 'blue', x: 3, y: 0 }]);
+  assert.deepEqual(fx.panic, []);
+  assert.deepEqual(fx.defense, [{ from: { id: 3, side: 'yellow', x: 4, y: 1 }, to: { id: 2, side: 'blue', x: 3, y: 0 }, side: 'yellow' }]);
+  g.awaitingEnemy = true; // everyone has moved: green's panic shows too
+  fx = boardFx(g);
+  assert.deepEqual(fx.panic, [{ id: 4, side: 'green', x: 0, y: 6 }]);
+  const arrow = fx.intent.find((m) => m.side === 'white');
+  assert.deepEqual([arrow.to, arrow.capture], [{ x: 0, y: 6 }, true]);
+  assert.doesNotThrow(() => JSON.stringify(fx)); // plain data, safe to keep
+});
+
+test('fxOnBoard drops marks on pieces that moved or were taken, keeps intent arrows', () => {
+  const fx = {
+    panic: [{ id: 1, side: 'red', x: 3, y: 3 }],
+    sweat: [{ id: 2, side: 'blue', x: 0, y: 0 }],
+    defense: [{ from: { id: 3, side: 'yellow', x: 1, y: 1 }, to: { id: 2, side: 'blue', x: 0, y: 0 }, side: 'yellow' }],
+    intent: [{ id: 9, side: 'white', from: { x: 2, y: 2 }, to: { x: 3, y: 3 }, capture: true }],
+  };
+  const pieces = [{ id: 2, side: 'blue', x: 0, y: 0 }, { id: 3, side: 'yellow', x: 1, y: 2 }, { id: 9, side: 'white', x: 3, y: 3 }];
+  const out = fxOnBoard(fx, pieces);
+  assert.deepEqual(out.panic, []);
+  assert.deepEqual(out.sweat, fx.sweat);
+  assert.deepEqual(out.defense, []);
+  assert.deepEqual(out.intent, fx.intent);
 });

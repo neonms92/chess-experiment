@@ -8,6 +8,7 @@
 import { PLAYER_ORDER } from './config.js';
 import {
   legalPlayerMoves, playerMove, passTurn, runEnemyTurn, canPass, currentPlayer, cloneGame, playerPiece,
+  boardFx, fxOnBoard,
 } from './engine.js';
 
 export const COLORS = PLAYER_ORDER;
@@ -111,6 +112,18 @@ export class Table {
     this.v++;
     return { t: 'play', color, move, frames, ...this.info() };
   }
+}
+
+/**
+ * The panic lines, sweat drops, defense lines and intent arrows to show on replay frame i, as they
+ * were when that frame was live. The final frame of a finished game keeps the ones the team saw
+ * as the enemies made their last move (the game-over board would otherwise show none), less marks
+ * on pieces that have since moved or been taken.
+ */
+export function frameFx(frames, i) {
+  const f = frames[i];
+  if (f.state.over) return i > 0 ? fxOnBoard(boardFx(frames[i - 1].state), f.state.pieces) : boardFx(f.state);
+  return boardFx(f.state);
 }
 
 /** A short room code that is easy to read aloud (no 0/O, 1/I). */
