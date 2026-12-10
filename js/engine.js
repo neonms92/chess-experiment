@@ -567,6 +567,14 @@ export function defenseLinks(game) {
   return links;
 }
 
+// Knight and pawn defenders (CONFIG.lateDefenseLines) only show their defense lines
+// once their player's turn this round is over; other defenders always do.
+export function defenseLineVisible(game, link) {
+  if (!CONFIG.lateDefenseLines.includes(link.defender.type)) return true;
+  if (game.awaitingEnemy) return true;
+  return PLAYER_ORDER.indexOf(link.defender.side) < game.turnIdx;
+}
+
 // Armies move one after another (white, then black), and within an army one piece at a
 // time. Before every move the army re-plans on the board as it stands, so each piece's
 // move is chosen from the position it actually moves in. A piece that cannot move yet
