@@ -895,8 +895,19 @@ $('net-host').addEventListener('click', () => { if (!net) host(); });
 $('net-join').addEventListener('click', () => { if (!net) join($('net-code').value); });
 $('net-code').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !net) join($('net-code').value); });
 $('net-leave').addEventListener('click', () => goSolo(role === 'host' ? 'Stopped hosting.' : 'Left the room.'));
+// Share: copy a link that opens the game with this dialog open and the room code filled in.
+let shareTimer = 0;
 $('net-copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(inviteLink()); toast('Invite link copied'); } catch { $('net-link').select(); }
+  const btn = $('net-copy'), link = $('net-link');
+  link.value = inviteLink();
+  let ok = false;
+  try { await navigator.clipboard.writeText(link.value); ok = true; } catch {
+    link.select();
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+  }
+  btn.textContent = ok ? '✓ Link copied' : 'Copy the link above';
+  clearTimeout(shareTimer);
+  shareTimer = setTimeout(() => { btn.textContent = '🔗 Share'; }, 2500);
 });
 $('netname').value = localStorage.getItem('crossfire-name') || '';
 
