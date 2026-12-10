@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame, legalPlayerMoves, currentPlayer, playerMove, runEnemyTurn, cloneGame } from '../js/engine.js';
-import { Table, randomRoom, COLORS } from '../js/netplay.js';
+import { Table, randomRoom, COLORS, frameFx } from '../js/netplay.js';
 
 const firstMove = (g) => { const m = legalPlayerMoves(g)[0]; return { t: 'move', x: m.x, y: m.y }; };
 
@@ -134,4 +134,37 @@ test('the history (start + standing moves, undone ones dropped) rebuilds every f
   assert.deepEqual(frames.map((f) => !!f.enemy), seen.map((f) => !!f.enemy));
   t.reset(newGame(5));
   assert.deepEqual(t.sync().history.moves, []);
+});
+
+test('replay frames keep their panic, sweat and intent; the game-over frame keeps the last ones seen', () => {
+  const g = newGame(1);
+  g.pieces = [
+    { id: 1, side: 'red', type: 'K', x: 0, y: 1 },    // a2, on the white rook's file
+    { id: 2, side: 'blue', type: 'R', x: 7, y: 7 },   // h8
+    { id: 3, side: 'yellow', type: 'B', x: 7, y: 4 }, // h5
+    { id: 4, side: 'green', type: 'N', x: 5, y: 7 },  // f8
+    { id: 5, side: 'white', type: 'R', x: 0, y: 0 },  // a1 covers rank 1 and the a-file
+  ];
+  g.nextId = 6;
+  g.turnIdx = 3; // green to play; red, blue and yellow have moved
+  const start = cloneGame(g);
+  const t = new Table(g);
+  assert.ok(!t.apply({ t: 'move', x: 7, y: 6 }).error); // green f8 -> h7: the enemies move next
+  assert.equal(t.game.over, true);
+
+  const { frames } = Table.fromHistory(start, t.moves);
+  const last = frames.length - 1;
+  const before = frameFx(frames, last - 1); // all four have moved, the enemies are about to
+  assert.deepEqual(before.panic.map((p) => p.side), ['red']);
+  assert.ok(before.intent.some((m) => m.side === 'white' && m.capture && m.to.x === 0 && m.to.y === 1));
+  const end = frameFx(frames, last);
+  assert.deepEqual(end.intent, before.intent, 'the fatal arrow stays on the game-over board');
+  assert.deepEqual(end.panic, [], 'the taken king loses its mark');
+  assert.equal(frames.length, 3);
+  assert.deepEqual(frameFx(frames, 0).panic.map((p) => p.side), ['red']); // green's turn: red already panicking
+  assert.ok(!frameFx(frames, 0).panic.some((p) => p.side === 'green'));
+  // The same frames rebuilt from the history a late joiner gets give the same effects.
+  const h = t.sync().history;
+  const again = Table.fromHistory(h.start, h.moves).frames;
+  for (let i = 0; i < frames.length; i++) assert.deepEqual(frameFx(again, i), frameFx(frames, i));
 });
