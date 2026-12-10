@@ -172,6 +172,10 @@ function firstAliveFrom(game, idx) {
   return -1; // wrapped: enemy phase
 }
 
+// Where a capture happened, for the log. En passant names both squares, since the taker lands
+// on the skipped square while the taken pawn stood one square further on.
+const captureWhere = (c, x, y) => (c.x === x && c.y === y ? `on ${sqName(x, y)}`
+  : `on ${sqName(c.x, c.y)} en passant, landing on ${sqName(x, y)}`);
 function log(game, msg) { game.log.push(`R${game.round}: ${msg}`); }
 
 // Take a piece off the board, leaving dust behind.
@@ -256,7 +260,7 @@ export function playerMove(game, x, y) {
     ev.captured = snap(c);
     removePiece(game, c);
     st.captures++; st.points += valueOf(c);
-    log(game, `${cap(p.side)} ${pieceName(p.type)} takes ${c.side} ${pieceName(c.type)} on ${sqName(x, y)}`);
+    log(game, `${cap(p.side)} ${pieceName(p.type)} takes ${c.side} ${pieceName(c.type)} ${captureWhere(c, x, y)}`);
     if (c.type === 'K' && isArmy(c.side) && CONFIG.kingCaptureWipesArmy) {
       const rest = game.pieces.filter((q) => q.side === c.side);
       for (const q of rest) { removePiece(game, q); st.captures++; st.points += valueOf(q); }
@@ -486,7 +490,7 @@ function makeEnemyMove(game, m) {
   const c = m.capture;
   const ev = { t: 'move', id: m.piece.id, side: m.piece.side, from: { x: m.piece.x, y: m.piece.y }, to: { x: m.x, y: m.y } };
   if (c) {
-    log(game, `${m.piece.side} ${pieceName(m.piece.type)} takes ${c.side} ${pieceName(c.type)} on ${sqName(m.x, m.y)}`);
+    log(game, `${m.piece.side} ${pieceName(m.piece.type)} takes ${c.side} ${pieceName(c.type)} ${captureWhere(c, m.x, m.y)}`);
     removePiece(game, c);
     ev.captured = snap(c);
   }
