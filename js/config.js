@@ -31,6 +31,10 @@ export const CONFIG = {
   // except these piece types, which take defended pieces anyway.
   ignoresProtection: ['P'],
 
+  // Defense lines from colored pieces of these types stay hidden until that
+  // player's turn this round is over (they hide again when red's turn starts).
+  lateDefenseLines: ['N', 'P'],
+
   // Can players skip their move? Off by default, like chess. A player with no
   // legal move always passes.
   allowPass: false,

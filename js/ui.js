@@ -1,7 +1,7 @@
 import { CONFIG, PLAYER_ORDER } from './config.js';
 import {
   newGame, legalPlayerMoves, playerMove, passTurn, runEnemyTurn, previewEnemyMoves,
-  currentPlayer, playerPiece, canPass, isDropping, defenseLinks, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
+  currentPlayer, playerPiece, canPass, isDropping, defenseLinks, defenseLineVisible, coloredThreats, isProtected, buildGrid, attackedSquares, isArmy, isColored,
   spawnRate, averageSpawnValue, cloneGame, sqName,
 } from './engine.js';
 import { Table, COLORS, randomRoom, rosterMessage } from './netplay.js';
@@ -602,7 +602,7 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   // color, drawn under the pieces. When two pieces guard each other, each line shifts to its own
   // side so both stay visible.
   if (idle && $('defense').checked) {
-    const shown = links.filter((l) => showFx(l.target));
+    const shown = links.filter((l) => showFx(l.target) && defenseLineVisible(game, l));
     const key = (a, b) => a.id + '>' + b.id;
     const have = new Set(shown.map((l) => key(l.defender, l.target)));
     for (const { defender: d, target: t } of shown) {
@@ -937,8 +937,19 @@ $('net-host').addEventListener('click', () => { if (!net) host(); });
 $('net-join').addEventListener('click', () => { if (!net) join($('net-code').value); });
 $('net-code').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !net) join($('net-code').value); });
 $('net-leave').addEventListener('click', () => goSolo(role === 'host' ? 'Stopped hosting.' : 'Left the room.'));
+// Share: copy a link that opens the game with this dialog open and the room code filled in.
+let shareTimer = 0;
 $('net-copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(inviteLink()); toast('Invite link copied'); } catch { $('net-link').select(); }
+  const btn = $('net-copy'), link = $('net-link');
+  link.value = inviteLink();
+  let ok = false;
+  try { await navigator.clipboard.writeText(link.value); ok = true; } catch {
+    link.select();
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+  }
+  btn.textContent = ok ? '✓ Link copied' : 'Copy the link above';
+  clearTimeout(shareTimer);
+  shareTimer = setTimeout(() => { btn.textContent = '🔗 Share'; }, 2500);
 });
 $('netname').value = localStorage.getItem('crossfire-name') || '';
 
