@@ -3,14 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Crossfire: co-op chess</title>
+  <title>Crossfire Chess</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
     <button id="netbtn" class="netbtn" title="Network play: host or join" aria-label="Network play"><span aria-hidden="true">📡</span><span id="netbadge" class="netbadge"></span></button>
-    <h1>Crossfire</h1>
-    <p class="tagline">Four colored pieces hold the center. White pours in from the left, black from the right. Survive.</p>
+    <h1>Crossfire Chess</h1>
+    <div class="iconbtns">
+      <button id="logbtn" class="iconbtn" title="Game log" aria-label="Game log"><span aria-hidden="true">📜</span></button>
+      <button id="helpbtn" class="iconbtn" title="How to play" aria-label="How to play"><span aria-hidden="true">?</span></button>
+      <button id="setbtn" class="iconbtn" title="Settings" aria-label="Settings"><span aria-hidden="true">⚙︎</span></button>
+    </div>
   </header>
   <main>
     <section class="board-wrap">
@@ -34,53 +38,52 @@
       <div id="gameover" class="gameover hidden"></div>
       <div class="stats">
         <div><span class="label">Round</span><span id="round">1</span></div>
-        <div><span class="label">Team captures</span><span id="captures">0</span></div>
-        <div><span class="label">Team points</span><span id="points">0</span></div>
+        <div title="Enemy pieces on the board"><span class="label">Enemies</span><span id="enemies">0</span></div>
+        <div title="About how many pieces each side brings in next"><span class="label">Spawn count</span><span id="spawncount">0</span></div>
+        <div title="Average value of each piece brought in next"><span class="label">Spawn value</span><span id="spawnvalue">0</span></div>
       </div>
       <table class="players">
         <thead><tr><th>Player</th><th title="Enemy pieces captured">Captures</th><th title="Value of pieces captured">Points</th><th title="Times this piece's protection stopped an enemy from taking a teammate">Defends</th><th title="Times captured">Lost</th></tr></thead>
         <tbody id="playerstats"></tbody>
+        <tfoot><tr><td>Team</td><td id="captures">0</td><td id="points">0</td><td id="defends">0</td><td id="losses">0</td></tr></tfoot>
       </table>
       <div class="buttons">
         <button id="pass">Pass turn</button>
         <button id="undo">Undo</button>
+        <button id="castle" class="castle" type="button"></button>
         <button id="newgame">New game</button>
       </div>
-      <label class="toggle"><input type="checkbox" id="intent" checked> Show what enemies will do next</label>
-      <label class="toggle"><input type="checkbox" id="defense" checked> Show defense lines (teammates guarding a threatened piece)</label>
-      <label class="toggle"><input type="checkbox" id="showdust" checked> Show dust from captured pieces</label>
-      <label class="toggle"><input type="checkbox" id="turntint"> Tint the background toward whoever's turn it is</label>
-      <label class="toggle"><input type="checkbox" id="threats"> Shade squares enemies attack</label>
-      <div class="seed">
-        <label for="seed">Seed</label>
-        <input id="seed" type="number">
-        <button id="restart-seed">Restart with seed</button>
-      </div>
-      <div id="spawninfo" class="spawninfo"></div>
-      <details>
-        <summary>How to play</summary>
-        <ul>
-          <li>Turn order: Red king, Blue rook, Yellow bishop, Green knight. Click your piece's destination to move.</li>
-          <li>After Green, all white pieces move at once, then all black pieces, then new pieces enter from the edges.</li>
-          <li>Enemies always take the most valuable piece they can. They'll take each other freely. Pawns take any colored piece; other enemies only take a colored piece that no other colored piece defends.</li>
-          <li>If the red king is captured, the game ends. On another captured player's next turn, their pawn floats along the bottom row: tap a bottom-row square to drop it in. It becomes their old piece again on reaching the top.</li>
-          <li>Enemy pawns that cross the board become queens. Later on, the armies bring kings: take one and its whole army falls to you.</li>
-          <li>Colored lines show who is guarding a threatened teammate. Every time an enemy moves wishing it could have taken a guarded piece, each guard earns a defense point.</li>
-          <li>A sweat drop means an enemy attacks that colored piece but a teammate guards it. Panic lines mean it is attacked and unguarded. A pulsing red king is in check.</li>
-          <li>Undo goes back through every move made this round, until the enemies move. Tapping the piece that just moved (or passed) also undoes it.</li>
-          <li>Once per game, on Red's turn, the red king can trade places with the blue rook wherever it is (tap the rook's square, marked ⇄). It uses Red's turn.</li>
-          <li>If Blue, Yellow or Green captures a queen, their piece becomes a queen for their next two turns (another queen capture resets the count). If Red captures a queen, Blue, Yellow and Green all become queens for two turns.</li>
-          <li>Pawns can move two squares on their first move. Enemy pieces always move when they have any legal move.</li>
-          <li>No check or checkmate rules. The colored pieces can't take each other.</li>
-          <li>When the game ends, the card has replay controls: step back, step forward, and play/pause. Play at the last move starts again from the beginning. Players who join partway can replay the whole game.</li>
-          <li>📡 (top left) plays over the network at any point in a game: host to get a room code, or join with one. The host ticks which colors each player moves.</li>
-        </ul>
-      </details>
-      <h2 class="loghead">Log <button id="copylog" type="button" title="Copy the whole game log">Copy log</button></h2>
-      <ol id="log" class="log" reversed></ol>
     </aside>
   </main>
-  <dialog id="netdlg" class="netdlg">
+  <dialog id="setdlg" class="dlg pagedlg">
+    <form method="dialog" class="netclose"><button aria-label="Close">✕</button></form>
+    <h2>⚙︎ Settings</h2>
+    <label class="toggle"><input type="checkbox" id="intent" checked> Show what enemies will do next</label>
+    <label class="toggle"><input type="checkbox" id="defense" checked> Show defense lines (teammates guarding a threatened piece)</label>
+    <label class="toggle"><input type="checkbox" id="showdust" checked> Show dust from captured pieces</label>
+    <label class="toggle"><input type="checkbox" id="turntint"> Tint the background toward whoever's turn it is</label>
+    <label class="toggle"><input type="checkbox" id="threats"> Shade squares enemies attack</label>
+  </dialog>
+  <dialog id="logdlg" class="dlg pagedlg">
+    <form method="dialog" class="netclose"><button aria-label="Close">✕</button></form>
+    <h2 class="loghead">📜 Log <button id="copylog" type="button" title="Copy the whole game log">Copy log</button></h2>
+    <ol id="log" class="log" reversed></ol>
+  </dialog>
+  <dialog id="helpdlg" class="dlg pagedlg">
+    <form method="dialog" class="netclose"><button aria-label="Close">✕</button></form>
+    <h2>How to play</h2>
+    <ul class="howto">
+      <li>Keep your four pieces safe from the battling white and black armies!</li>
+      <li>After your pieces move, all white pieces move, and all black pieces move.</li>
+      <li>Capture pieces to keep the board clear, or run and hide to stay safe.</li>
+      <li>White and Black won't attack if you're protected, but pawns will attack you anyway.</li>
+      <li>The Red King can swap with the Blue Rook once per game.</li>
+      <li>Feel free to undo! Unless you're green. Green has to be careful.</li>
+      <li>Respawn as a pawn if you're captured. Reach the other side to promote back to normal.</li>
+      <li>Keep the Red King safe. If he's captured, it's game over.</li>
+    </ul>
+  </dialog>
+  <dialog id="netdlg" class="netdlg dlg pagedlg">
     <form method="dialog" class="netclose"><button aria-label="Close">✕</button></form>
     <h2>📡 Network play</h2>
     <label class="netname">Your name <input id="netname" maxlength="20" placeholder="Player" autocomplete="nickname"></label>

@@ -85,7 +85,6 @@ function showState(state) {
   for (const el of dustEls.values()) el.remove();
   dustEls.clear();
   removeFloater();
-  $('seed').value = game.seed;
   const url = new URL(location.href);
   url.searchParams.set('seed', game.seed);
   url.searchParams.delete('join');
@@ -446,13 +445,18 @@ function onSquare(x, y) {
   // A boxed-in player can tap their own piece to pass.
   const me = playerPiece(game, currentPlayer(game));
   if (me && me.x === x && me.y === y && !legalPlayerMoves(game).length && canPass(game)) { act({ t: 'pass' }); return; }
-  if (legalPlayerMoves(game).some((m) => m.x === x && m.y === y)) { act({ t: 'move', x, y }); return; }
+  if (legalPlayerMoves(game).some((m) => m.x === x && m.y === y && !m.swap)) { act({ t: 'move', x, y }); return; }
   // Tapping the piece that made the last move (or pass) takes it back.
   if (isUndoTap(x, y)) act({ t: 'undo' });
 }
 
 $('pass').addEventListener('click', () => { if (!busy && canPass(game)) act({ t: 'pass' }); });
 $('undo').addEventListener('click', () => { if (!busy && undoInfo.undo) act({ t: 'undo' }); });
+$('castle').addEventListener('click', () => {
+  if (busy || waiting || replay || !mayMove(currentPlayer(game))) return;
+  const sw = legalPlayerMoves(game).find((m) => m.swap);
+  if (sw) act({ t: 'move', x: sw.x, y: sw.y });
+});
 
 // Browser Back = Undo. While there is something this screen may undo, one extra history
 // entry sits on top; Back pops it and we undo instead of leaving. With nothing to undo,
@@ -491,7 +495,6 @@ function newGameClick(seed) {
   restart(seed);
 }
 $('newgame').addEventListener('click', () => newGameClick());
-$('restart-seed').addEventListener('click', () => newGameClick(+$('seed').value | 0));
 $('intent').addEventListener('change', () => render());
 $('threats').addEventListener('change', () => render());
 // Dust on/off, remembered across visits.
@@ -532,17 +535,12 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   }
 
   const threats = busy ? new Map() : coloredThreats(game);
-  const threatAt = new Map([...threats.values()].map((t) => [t.piece.x + ',' + t.piece.y, t]));
-  const losing = game.pieces.find((p) => CONFIG.losingPieces.includes(p.side));
 
   for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
     const el = sqEl(x, y);
-    const th = threatAt.get(x + ',' + y);
-    el.classList.toggle('check', !!(th && losing && th.piece.id === losing.id));
-    const mv = mine && moves.find((m) => m.x === x && m.y === y);
+    const mv = mine && moves.find((m) => m.x === x && m.y === y && !m.swap);
     el.classList.toggle('target', !!mv);
     el.classList.toggle('capture', !!(mv && mv.capture));
-    el.classList.toggle('swap', !!(mv && mv.swap));
     el.classList.toggle('active-piece', !!(idle && me && me.x === x && me.y === y));
     el.classList.toggle('undoable', !!(idle && !waiting && !mv && isUndoTap(x, y)));
     el.classList.toggle('threat', threatened.has(x + ',' + y));
@@ -659,8 +657,11 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
 
   const stats = Object.values(game.stats);
   $('round').textContent = game.round;
-  $('captures').textContent = stats.reduce((a, s) => a + s.captures, 0);
-  $('points').textContent = stats.reduce((a, s) => a + s.points, 0);
+  const total = (k) => stats.reduce((a, s) => a + s[k], 0);
+  $('captures').textContent = total('captures');
+  $('points').textContent = total('points');
+  $('defends').textContent = total('defends');
+  $('losses').textContent = total('lost');
   $('playerstats').innerHTML = CONFIG.players.map((pl) => {
     const s = game.stats[pl.id];
     const piece = playerPiece(game, pl.id);
@@ -676,17 +677,16 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
   $('pass').title = CONFIG.allowPass ? '' : 'Only available when your piece has no legal move';
   $('undo').disabled = busy || viewing || waiting || !undoInfo.undo || !mayMove(undoInfo.undoColor);
   $('undo').textContent = undoInfo.undo ? `Undo (${undoInfo.undo})` : 'Undo';
-  for (const id of ['newgame', 'restart-seed', 'seed']) {
-    $(id).disabled = (busy && id !== 'seed' && !(replay && replay.playing)) || role === 'guest';
-    $(id).title = role === 'guest' ? 'Only the host can start a new game' : '';
-  }
+  $('newgame').disabled = (busy && !(replay && replay.playing)) || role === 'guest';
+  $('newgame').title = role === 'guest' ? 'Only the host can start a new game' : '';
+  renderCastle(moves, mine);
   syncBackGuard();
   renderNet();
 
   const enemies = game.pieces.filter((p) => isArmy(p.side)).length;
-  $('spawninfo').textContent =
-    `Enemies on board: ${enemies}. Next spawn: about ${spawnRate(game.round).toFixed(2)} per side, ` +
-    `average value ${averageSpawnValue(game.round).toFixed(2)}.`;
+  $('enemies').textContent = enemies;
+  $('spawncount').textContent = spawnRate(game.round).toFixed(2);
+  $('spawnvalue').textContent = averageSpawnValue(game.round).toFixed(2);
 
   const over = $('gameover');
   const card = ended() && (!busy || viewing);
@@ -697,7 +697,6 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     const team = Object.values(fin.stats).reduce((a, s) => a + s.captures, 0);
     const html = `<strong>Game over</strong><span>${fin.overReason}</span>` +
       `<span>You survived ${fin.round - 1} round${fin.round === 2 ? '' : 's'} and captured ${team} pieces.</span>` +
-      `<small>Seed ${fin.seed}</small>` +
       `<div class="replay"><span class="label">Replay</span>` +
       `<button id="replay-back" title="Step back" aria-label="Step back">⏮︎</button>` +
       `<button id="replay-play"></button>` +
@@ -725,7 +724,47 @@ function render({ piecesToo = true, hideArrows = false } = {}) {
     $('replay-pos').textContent = `Move ${at} of ${replayEnd()} · Round ${game.round}`;
   }
 
-  $('log').innerHTML = game.log.slice(-80).reverse().map((l) => `<li>${l}</li>`).join('');
+  if ($('logdlg').open) renderLog();
+}
+
+// The whole game's log, newest first. Only drawn while the log dialog is open.
+function renderLog() {
+  const html = game.log.slice().reverse().map((l) => `<li>${l}</li>`).join('');
+  const el = $('log');
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+}
+
+// The once-per-game king/rook swap, shown as a button:
+//   available:   red king ⇄ blue rook (clickable on Red's turn)
+//   used:        blue rook ✕ red king
+//   unavailable: red king ✕ what Blue is now (pawn, queen, or ? while waiting to drop in)
+// Used wins over unavailable.
+function renderCastle(moves, mine) {
+  const sw = CONFIG.kingRookSwap, btn = $('castle');
+  btn.hidden = !sw;
+  if (!sw) return;
+  const blue = playerPiece(game, sw.rook);
+  const king = `<span class="piece colored ${sw.king}">${GLYPH.K}${VS15}</span>`;
+  const glyph = (t) => `<span class="piece colored ${sw.rook}">${GLYPH[t]}${VS15}</span>`;
+  const mark = (t) => `<span class="castle-mark">${t}</span>`;
+  let state, html, title;
+  if (game.swapUsed) {
+    state = 'used'; html = glyph('R') + mark('✕') + king;
+    title = 'The red king and blue rook have already swapped this game';
+  } else if (blue && blue.type === 'R') {
+    state = 'available'; html = king + mark('⇄') + glyph('R');
+    title = 'Swap the red king and the blue rook (once per game, uses Red\'s turn)';
+  } else {
+    state = 'unavailable';
+    html = king + mark('✕') + (blue ? glyph(blue.type) : `<span class="piece colored ${sw.rook} unknown">?</span>`);
+    title = blue ? `Blue is a ${blue.type === 'Q' ? 'queen' : 'pawn'} right now, so it can't swap with the red king`
+      : 'Blue is waiting to drop back in, so it can\'t swap with the red king';
+  }
+  if (btn.dataset.html !== html) { btn.innerHTML = html; btn.dataset.html = html; }
+  btn.dataset.state = state;
+  btn.title = title;
+  btn.setAttribute('aria-label', title);
+  btn.disabled = !(state === 'available' && mine && moves.some((m) => m.swap));
 }
 
 // ---------- network play ----------
@@ -891,6 +930,9 @@ async function join(code) {
 }
 
 $('netbtn').addEventListener('click', () => { renderNet(); dlg.showModal(); });
+$('setbtn').addEventListener('click', () => $('setdlg').showModal());
+$('helpbtn').addEventListener('click', () => $('helpdlg').showModal());
+$('logbtn').addEventListener('click', () => { $('logdlg').showModal(); renderLog(); $('log').scrollTop = 0; });
 $('net-host').addEventListener('click', () => { if (!net) host(); });
 $('net-join').addEventListener('click', () => { if (!net) join($('net-code').value); });
 $('net-code').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !net) join($('net-code').value); });
