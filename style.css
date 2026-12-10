@@ -133,6 +133,8 @@ header .netbtn { grid-row: span 2; }
 .netbadge { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.05em; }
 .netbadge:empty { display: none; }
 .netdlg { background: #23262d; color: var(--fg); border: 1px solid #555; border-radius: 10px; padding: 16px 18px; width: min(92vw, 440px); }
+/* While the network dialog is open, show nothing else of the page. */
+body:has(#netdlg[open]) > :is(header, main) { visibility: hidden; }
 .netdlg::backdrop { background: rgba(0,0,0,0.55); }
 .netdlg h2 { color: var(--fg); font-size: 1.2rem; margin: 0 0 12px; }
 .netclose { position: absolute; right: 10px; top: 10px; }
