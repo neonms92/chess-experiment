@@ -19,7 +19,7 @@ body.tint[data-turn="green"] { background: color-mix(in srgb, var(--bg) 80%, var
 body.tint[data-turn="white"] { background: color-mix(in srgb, var(--bg) 82%, #fbf8ef); }
 body.tint[data-turn="black"] { background: color-mix(in srgb, var(--bg) 45%, #000); }
 
-h1 { margin: 0; font-size: 1.6rem; letter-spacing: 0.04em; }
+h1 { margin: 0; font-size: clamp(1rem, 5.2vw, 1.6rem); letter-spacing: 0.04em; white-space: nowrap; }
 main { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 20px; align-items: flex-start; }
 
 .board-wrap { position: relative; width: min(92vw, 640px); aspect-ratio: 1; }
@@ -78,7 +78,10 @@ main { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 20px; align-item
 .stats div { background: #2a2d34; border-radius: 6px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .stats .label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
 .stats span:last-child { font-size: 1.2rem; font-weight: 600; }
-.buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Pass, Undo and the castle button share the row equally, so changing text never shifts them. */
+.buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.buttons > button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.buttons > button[hidden] { display: none; }
 button { background: #3a3e48; color: var(--fg); border: 1px solid #555; border-radius: 6px; padding: 7px 12px; cursor: pointer; font: inherit; }
 button:hover:not(:disabled) { background: #4a4f5c; }
 button:disabled { opacity: 0.45; cursor: default; }
@@ -122,14 +125,11 @@ button.attention { background: #2f6f3e; border-color: #5fd07b; animation: checkp
 @keyframes hover-bob { from { transform: translateY(-38%); } to { transform: translateY(-50%); } }
 
 /* Network play */
-header { display: grid; grid-template-columns: auto 1fr auto; column-gap: 14px; align-items: center; padding: 12px 20px 0; max-width: 1120px; }
+header { display: grid; grid-template-columns: minmax(max-content, 1fr) auto; column-gap: 14px; align-items: center; padding: 12px 20px 0; max-width: 1120px; }
 .iconbtns { display: flex; gap: 6px; }
 .iconbtn { font-size: 1.35rem; line-height: 1; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; }
 #helpbtn span { font-weight: 700; font-size: 1.4rem; }
-.netbtn { font-size: 1.5rem; line-height: 1; padding: 6px 8px; display: flex; align-items: center; gap: 6px; }
 .netbtn.live { background: #2f5f3e; border-color: #5fd07b; }
-.netbadge { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.05em; }
-.netbadge:empty { display: none; }
 .dlg { background: #23262d; color: var(--fg); border: 1px solid #555; border-radius: 10px; padding: 16px 18px; width: min(92vw, 440px); }
 .dlg::backdrop { background: rgba(0,0,0,0.55); }
 .dlg h2 { color: var(--fg); font-size: 1.2rem; margin: 0 0 12px; padding-right: 36px; }
@@ -161,7 +161,7 @@ body:has(dialog.pagedlg[open]) > :is(header, main) { visibility: hidden; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* Once-per-game king/rook swap: red king, a mark, blue piece. */
-.castle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; font-size: 1.6rem; line-height: 1.1; }
+.castle { display: inline-flex; justify-content: center; align-items: center; gap: 4px; padding: 2px 10px; font-size: 1.6rem; line-height: 1.1; }
 .castle .castle-mark { font-size: 1.1rem; font-weight: 700; color: var(--fg); }
 .castle[data-state="available"]:not(:disabled) { border-color: #d63a2f; }
 .castle[data-state="available"] .castle-mark { color: #f0675d; }
@@ -181,3 +181,13 @@ body:has(dialog.pagedlg[open]) > :is(header, main) { visibility: hidden; }
 .replay-pos { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .newprompt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #233626; border: 1px solid #5fd07b; border-radius: 6px; padding: 6px 10px; }
 .gameover .newprompt button { margin-top: 0; }
+
+/* Tapping the blue rook still swaps; it just isn't marked on the board. */
+.sq.target.swap::after { display: none; }
+.newgame { width: 100%; padding: 10px; font-size: 1.05rem; margin-bottom: 6px; }
+@media (max-width: 480px) {
+  header { padding: 10px 10px 0; column-gap: 8px; }
+  .iconbtns { gap: 4px; }
+  .iconbtn { width: 36px; height: 36px; font-size: 1.1rem; }
+  main { padding: 12px 10px; }
+}
